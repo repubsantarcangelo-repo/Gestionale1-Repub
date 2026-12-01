@@ -2292,7 +2292,7 @@
       costo = `<div class="dati sc-costo"><div><span>Costo al kg da pulire</span><b>${euro(alKg)}</b></div><div><span>Costo al kg pulito</span><b>${c.resa > 0 ? euro(alKg / (c.resa / 100)) : '—'}</b></div></div>`;
     }
     return `<div class="kpi-griglia sc-kpi">${kpi('Scarto', n2(c.scarto, 1) + '%', qta(Math.round(c.scartoG)) + ' g buttati')}${kpi('Resa', n2(c.resa, 1) + '%', qta(Math.round(c.pulito)) + ' g da usare')}</div>${costo}
-      ${p ? `<button class="btn primario largo" data-az="sc-salva">Salva la resa ${n2(c.resa, 1)}% in «${esc(p.nomeBreve)}»</button><p class="tenue piccolo">Ora la resa del prodotto è ${qta(p.resa || 100)}%. Salvandola, il costo del prodotto nelle ricette tiene conto dello scarto.</p>` : ''}`;
+      ${p ? `<button class="btn primario largo" data-az="sc-salva">Salva la resa ${n2(c.resa, 1)}% in «${esc(p.nomeBreve)}»</button><p class="tenue piccolo">Salvandola, il costo del prodotto nelle ricette tiene conto dello scarto.</p>` : ''}`;
   }
   PAGINE.scarti = function (pid) {
     if (pid && M.prodotto(pid) && ui.scProdDa !== pid) { ui.scProd = pid; ui.scProdDa = pid; ui.scPrima = ''; ui.scPulito = ''; }
@@ -2301,11 +2301,12 @@
     return {
       titolo: 'Scarti e resa', indietro: pid ? '#/prodotto/' + pid : '#/altro', html: `
       <div class="card form">
-        <label>Prodotto (se vuoi salvare la resa)<select data-sc-prod><option value="">Nessuno, faccio solo il conto</option>${prodotti.map(x => `<option value="${x.id}" ${p && p.id === x.id ? 'selected' : ''}>${esc(x.nomeBreve)}</option>`).join('')}</select></label>
+        <label class="sc-cerca"><b>Cerca il prodotto</b><select data-sc-prod data-segnaposto="Scrivi il nome, per esempio peperoni"><option value="">Nessun prodotto, faccio solo il conto</option>${prodotti.map(x => `<option value="${x.id}" ${p && p.id === x.id ? 'selected' : ''}>${esc(x.nomeBreve)}</option>`).join('')}</select></label>
         <div class="due">
           <label>Peso prima di pulire (g)<input type="text" inputmode="decimal" autocomplete="off" data-sc="scPrima" value="${esc(ui.scPrima || '')}" placeholder="es. 2500"></label>
           <label>Peso pulito (g)<input type="text" inputmode="decimal" autocomplete="off" data-sc="scPulito" value="${esc(ui.scPulito || '')}" placeholder="es. 2000"></label>
         </div>
+        ${p ? `<p class="tenue piccolo">Resa attuale di «${esc(p.nomeBreve)}»: ${qta(p.resa || 100)}%. Scrivi i pesi e salva.</p>` : '<p class="tenue piccolo">Se scegli un prodotto, la resa che calcoli la salvi direttamente lì.</p>'}
         <div id="sc-ris">${risultatoScarti()}</div>
         ${p && p.pesata ? `<p class="tenue piccolo">Ultima pesata salvata il ${dataIt(p.pesata.data)}: ${qta(p.pesata.prima)} g da pulire, ${qta(p.pesata.pulito)} g puliti.</p>` : ''}
       </div>
@@ -2628,7 +2629,7 @@
     const vuota = (o) => !o || o.value === '' || /^(scegli|—|-)/i.test(o.text.trim());
     const cur = sel.options[sel.selectedIndex];
     inp.value = vuota(cur) ? '' : cur.text.trim();
-    inp.placeholder = (vuota(cur) && cur ? cur.text.trim() + ' · ' : '') + 'scrivi per cercare';
+    inp.placeholder = sel.dataset.segnaposto || ((vuota(cur) && cur ? cur.text.trim() + ' · ' : '') + 'scrivi per cercare');
     const sugg = document.createElement('div'); sugg.className = 'sugg';
     box.appendChild(inp); box.appendChild(sugg);
     sel.parentNode.insertBefore(box, sel); sel.style.display = 'none';
@@ -4930,7 +4931,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v145';
+  const VERSIONE_APP = 'repub-v146';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
