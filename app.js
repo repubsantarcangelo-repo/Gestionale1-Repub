@@ -1311,7 +1311,7 @@
           <div><span>Prezzo senza IVA</span><b>${euro(pr)}${M.prezzoVoce(p) && M.prezzoVoce(p).media ? ' (media)' : ''}</b></div>
           <div><span>IVA ${n2(p.iva, 0)}%</span><b>${euro(conIva)} con IVA</b></div>
           <div><span>Prezzo di riferimento</span><b>${rif ? n2(rif.valore) + ' ' + rif.etichetta : '—'}</b></div>`}
-          ${p.resa && p.resa !== 100 ? `<div><span>Resa</span><b>${qta(p.resa)}%</b></div>` : ''}
+          ${p.speciale || p.unita === 'ml' ? '' : `<div><span>Resa</span><b>${qta(p.resa || 100)}%${p.resa && p.resa !== 100 ? ` <small class="tenue">scarto ${qta(Math.round((100 - p.resa) * 10) / 10)}%</small>` : ''} <a class="link" href="#/scarti/${p.id}">Calcola ›</a></b></div>`}
           <div><span>Fornitore principale</span><b>${forn ? `<a href="#/fornitore/${forn.id}">${esc(forn.nome)}</a>` : (p.interno ? 'Fatto in casa' : '—')}</b></div>
         </div></div>
       ${p.speciale ? '' : `<div class="card"><h3>Magazzino</h3><div class="dati">
@@ -1996,6 +1996,7 @@
     ['chi-costa-meno', 'Chi costa meno', 'stesso prodotto, fornitori diversi', 'M4 6h16M7 12h10M10 18h4'],
     ['mappa', 'Mappa del menu', 'da tenere, far rendere, spingere, ripensare', 'M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3'],
     ['allergeni', 'Allergeni', 'tabella da stampare per i clienti', 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z'],
+    ['scarti', 'Scarti e resa', 'pesi prima e dopo la pulizia', 'M4 20h16M6 20l2-9h8l2 9M9 11a3 3 0 0 1 6 0M12 4v3'],
     ['olio', 'Costo olio', 'quanto costa friggere', 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z'],
     ['ordine', 'Metti in ordine i dati', 'tutto quello da sistemare, in un posto', 'M10 6h10M10 12h10M10 18h10M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17'],
     ['importa', 'Importa dati', 'cassa, ricette, listini dei fornitori', 'M12 3v12M7 10l5 5 5-5M4 20h16'],
@@ -2272,6 +2273,45 @@
     const fatt = S.fatture.filter(f => f.data >= dal && f.data <= al && f.righe.some(rg => olioScelti().includes(rg.prodottoId))).map(f => f.data).sort();
     return { spesa, grammi, perProd, perRic, giorni, fattDal: fatt[0], fattAl: fatt[fatt.length - 1], c: grammi ? spesa / grammi : null };
   }
+  // ----- Scarti e resa: peso prima di pulire e peso pulito → % di scarto e % di resa -----
+  function contoScarti() {
+    const prima = numDa(ui.scPrima), pulito = numDa(ui.scPulito);
+    if (!(prima > 0) || !(pulito >= 0) || ui.scPulito === '' || ui.scPulito == null) return null;
+    if (pulito > prima) return { errore: 'Il peso pulito è più alto di quello da pulire: controlla i numeri.' };
+    const resa = pulito / prima * 100;
+    return { prima, pulito, resa, scarto: 100 - resa, scartoG: prima - pulito };
+  }
+  function risultatoScarti() {
+    const c = contoScarti();
+    if (!c) return '<p class="tenue">Scrivi i due pesi e qui escono scarto e resa.</p>';
+    if (c.errore) return `<p class="msg avviso">${c.errore}</p>`;
+    const p = ui.scProd && M.prodotto(ui.scProd);
+    let costo = '';
+    if (p && p.unita === 'g' && M.prezzo(p) != null && p.contenuto) {
+      const alKg = M.prezzo(p) / p.contenuto * 1000;
+      costo = `<div class="dati sc-costo"><div><span>Costo al kg da pulire</span><b>${euro(alKg)}</b></div><div><span>Costo al kg pulito</span><b>${c.resa > 0 ? euro(alKg / (c.resa / 100)) : '—'}</b></div></div>`;
+    }
+    return `<div class="kpi-griglia sc-kpi">${kpi('Scarto', n2(c.scarto, 1) + '%', qta(Math.round(c.scartoG)) + ' g buttati')}${kpi('Resa', n2(c.resa, 1) + '%', qta(Math.round(c.pulito)) + ' g da usare')}</div>${costo}
+      ${p ? `<button class="btn primario largo" data-az="sc-salva">Salva la resa ${n2(c.resa, 1)}% in «${esc(p.nomeBreve)}»</button><p class="tenue piccolo">Ora la resa del prodotto è ${qta(p.resa || 100)}%. Salvandola, il costo del prodotto nelle ricette tiene conto dello scarto.</p>` : ''}`;
+  }
+  PAGINE.scarti = function (pid) {
+    if (pid && M.prodotto(pid) && ui.scProdDa !== pid) { ui.scProd = pid; ui.scProdDa = pid; ui.scPrima = ''; ui.scPulito = ''; }
+    const p = ui.scProd && M.prodotto(ui.scProd);
+    const prodotti = S.prodotti.filter(x => !x.speciale && x.unita !== 'ml').sort((a, b) => a.nomeBreve.localeCompare(b.nomeBreve));
+    return {
+      titolo: 'Scarti e resa', indietro: pid ? '#/prodotto/' + pid : '#/altro', html: `
+      <div class="card form">
+        <label>Prodotto (se vuoi salvare la resa)<select data-sc-prod><option value="">Nessuno, faccio solo il conto</option>${prodotti.map(x => `<option value="${x.id}" ${p && p.id === x.id ? 'selected' : ''}>${esc(x.nomeBreve)}</option>`).join('')}</select></label>
+        <div class="due">
+          <label>Peso prima di pulire (g)<input type="text" inputmode="decimal" autocomplete="off" data-sc="scPrima" value="${esc(ui.scPrima || '')}" placeholder="es. 2500"></label>
+          <label>Peso pulito (g)<input type="text" inputmode="decimal" autocomplete="off" data-sc="scPulito" value="${esc(ui.scPulito || '')}" placeholder="es. 2000"></label>
+        </div>
+        <div id="sc-ris">${risultatoScarti()}</div>
+        ${p && p.pesata ? `<p class="tenue piccolo">Ultima pesata salvata il ${dataIt(p.pesata.data)}: ${qta(p.pesata.prima)} g da pulire, ${qta(p.pesata.pulito)} g puliti.</p>` : ''}
+      </div>
+      <p class="tenue piccolo">Scarto = quanto butti sul peso da pulire. Resa = quanto resta da usare. Insieme fanno sempre 100%.</p>` };
+  };
+
   PAGINE.olio = function () {
     const o = S.impostazioni.olio;
     const c = M.costoOlioGrammo();
@@ -4430,6 +4470,12 @@
     });
     M.svuota();
   }
+  AZ['sc-salva'] = () => {
+    const c = contoScarti(), p = ui.scProd && M.prodotto(ui.scProd); if (!c || c.errore || !p) return;
+    p.resa = Math.round(c.resa * 10) / 10;
+    p.pesata = { data: M.oggi(), prima: c.prima, pulito: c.pulito };
+    M.svuota(); salva(); ridisegnaMantenendo(); avviso(`Resa di ${p.nomeBreve}: ${n2(p.resa, 1)}%`);
+  };
   AZ['radd-ord'] = (el) => { ui.raddOrd = el.dataset.v; ridisegnaMantenendo(); };
   AZ['toggle-casse'] = (el) => {
     const fo = M.fornitore(el.dataset.id); if (!fo) return; fo.casseAMeta = el.checked; if (fo.casseAMeta && !Array.isArray(fo.raddoppia)) fo.raddoppia = [];
@@ -4662,6 +4708,7 @@
 
   // ---------- Campi ----------
   document.addEventListener('input', (e) => {
+    if (e.target.dataset && e.target.dataset.sc) { ui[e.target.dataset.sc] = e.target.value; const r = document.getElementById('sc-ris'); if (r) r.innerHTML = risultatoScarti(); return; }
     const el = e.target; const d = el.dataset;
     if (d.filtro === 'vendFiltro') { ui.vendFiltro = el.value; const f = el.value.toLowerCase(); document.querySelectorAll('.vend-riga').forEach(x => { x.style.display = !f || x.textContent.toLowerCase().includes(f) ? '' : 'none'; }); document.querySelectorAll('.griglia-vend > .card').forEach(c => { c.style.display = [...c.querySelectorAll('.vend-riga')].some(x => x.style.display !== 'none') ? '' : 'none'; }); return; }
     if (d.filtro === 'fatture') { ui.filtroFatt = el.value; const x = $('#lista-fatt'); if (x) x.innerHTML = listaFatture(); return; }
@@ -4817,6 +4864,7 @@
       } else rg.confezioniPerUnita = numDa(el.value) || 1;
       salva(); ridisegnaMantenendo(); return;
     }
+    if (d.scProd != null) { ui.scProd = el.value; ridisegnaMantenendo(); return; }
     if (d.radd) {
       const fo = M.fornitore(d.radd); if (!fo) return;
       fo.raddoppia = (fo.raddoppia || []).filter(x => x !== d.id);
@@ -4882,7 +4930,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v144';
+  const VERSIONE_APP = 'repub-v145';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
