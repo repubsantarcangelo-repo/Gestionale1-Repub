@@ -600,6 +600,8 @@
 
   // ---------- Salvataggio online (Firebase) ----------
   let db = null, utente = null, ultimoSalvato = new Map(), timerCloud = null, inVolo = 0, ultimoTimbro = null;
+  // ora (del server) dell'ultima modifica che ho già letto: al prossimo controllo scarico solo quello che è cambiato dopo
+  let aggMax = null;
   // finché non ho controllato che la copia sul dispositivo sia ancora quella online, non scrivo niente online
   let attesaCloud = Promise.resolve();
   // copia dei dati sul dispositivo (IndexedDB): all'avvio l'app parte subito da qui, poi controlla online se è cambiato qualcosa
@@ -609,7 +611,7 @@
     async scrivi(v) { try { const bd = await COPIA.apri(); await new Promise(ok => { const t = bd.transaction('c', 'readwrite'); t.objectStore('c').put(v, 'cloud'); t.oncomplete = ok; t.onerror = ok; t.onabort = ok; }); } catch (e) { /* niente copia: pazienza */ } },
     timer: null,
     // quello che c'è online (documenti salvati) + il timbro
-    aggiorna() { clearTimeout(COPIA.timer); COPIA.timer = setTimeout(() => { if (utente) COPIA.scrivi({ email: utente.email || '', timbro: ultimoTimbro, docs: [...ultimoSalvato] }); }, 1500); }
+    aggiorna() { clearTimeout(COPIA.timer); COPIA.timer = setTimeout(() => { if (utente) COPIA.scrivi({ email: utente.email || '', timbro: ultimoTimbro, aggMax, docs: [...ultimoSalvato] }); }, 1500); }
   };
   const COLL = ['prodotti', 'ricette', 'fatture', 'fornitori'];
   function documenti(stato) {
@@ -637,7 +639,9 @@
     for (let i = 0; i < ops.length; i += 400) {
       const b = db.batch();
       const parte = ops.slice(i, i + 400);
-      parte.forEach(([k, v]) => { const ref = db.doc(k); if (v == null) b.delete(ref); else b.set(ref, Object.assign({ json: v, da: utente.email || '', quando: Date.now() }, k === 'dati/generale' ? { timbro } : {})); });
+      const ora = firebase.firestore.FieldValue.serverTimestamp();
+      // un documento tolto non si cancella: diventa un segno «via», così gli altri dispositivi sanno di toglierlo anche loro
+      parte.forEach(([k, v]) => { const ref = db.doc(k); if (v == null) b.set(ref, { via: true, da: utente.email || '', quando: Date.now(), agg: ora }); else b.set(ref, Object.assign({ json: v, da: utente.email || '', quando: Date.now(), agg: ora }, k === 'dati/generale' ? { timbro } : {})); });
       inVolo++;
       b.commit().then(() => { inVolo--; COPIA.aggiorna(); }, e => {
         inVolo--;
@@ -669,11 +673,31 @@
     const docs = new Map([['dati/generale', gen.data().json]]);
     const fatti = [];
     const mostra = () => { const x = document.getElementById('carico-passi'); if (x) x.textContent = fatti.length ? 'Fatto: ' + fatti.join(', ') : ''; };
+    let mx = null;
     for (const c of COLL) {
       const snap = await db.collection(c).get();
-      snap.docs.forEach(d => docs.set(c + '/' + d.id, d.data().json));
+      snap.docs.forEach(d => { const x = d.data(); const t = x.agg && x.agg.toMillis ? x.agg.toMillis() : null; if (t && (!mx || t > mx)) mx = t; if (!x.via) docs.set(c + '/' + d.id, x.json); });
       fatti.push(c + ' ' + snap.docs.length); mostra();
     }
+    aggMax = mx;
+    return statoDaDocumenti(docs);
+  }
+  // scarica solo i documenti cambiati dopo l'ultimo controllo (pochi), invece di tutto il database
+  async function caricaNovita() {
+    if (!aggMax || !ultimoSalvato.size) return caricaCloud();
+    const gen = await db.doc('dati/generale').get();
+    if (!gen.exists) return null;
+    const docs = new Map(ultimoSalvato);
+    docs.set('dati/generale', gen.data().json);
+    ultimoTimbro = gen.data().timbro || null;
+    // due minuti di margine: rileggere qualcosa di già visto non fa danni
+    const da = firebase.firestore.Timestamp.fromMillis(aggMax - 120000);
+    let mx = aggMax;
+    for (const c of COLL) {
+      const snap = await db.collection(c).where('agg', '>', da).get();
+      snap.docs.forEach(d => { const x = d.data(), k = c + '/' + d.id; const t = x.agg && x.agg.toMillis ? x.agg.toMillis() : null; if (t && t > mx) mx = t; if (x.via) docs.delete(k); else docs.set(k, x.json); });
+    }
+    aggMax = mx;
     return statoDaDocumenti(docs);
   }
   function caricaScriptOrdinati(lista) { return lista.reduce((p, src) => p.then(() => caricaScript(src)), Promise.resolve()); }
@@ -752,7 +776,7 @@
         try {
           const docs = new Map(copia.docs), stato = statoDaDocumenti(docs);
           if (stato) {
-            ultimoSalvato = documenti(stato); ultimoTimbro = copia.timbro || null;
+            ultimoSalvato = documenti(stato); ultimoTimbro = copia.timbro || null; aggMax = copia.aggMax || null;
             let fine; attesaCloud = new Promise(r => { fine = r; });
             prepara(stato); partito = true; partenza(); salva();
             // 2) controllo online: se il timbro è lo stesso ho già tutto; se no ricarico e ridisegno
@@ -760,7 +784,7 @@
               try {
                 const g = await db.doc('dati/generale').get();
                 if (g.exists && (!g.data().timbro || g.data().timbro !== ultimoTimbro)) {
-                  const nuovo = await caricaCloud();
+                  const nuovo = await caricaNovita();
                   if (nuovo) { ultimoSalvato = documenti(nuovo); const bozza = ui.bozza; prepara(nuovo); ui.bozza = bozza; COPIA.aggiorna(); ridisegnaMantenendo(); }
                 }
               } catch (e) { avviso('Non riesco a controllare i dati online: uso quelli sul dispositivo.'); }
@@ -789,7 +813,7 @@
         // prima leggo solo il timbro (una lettura): se nessuno ha cambiato niente non ricarico tutto
         const g = await db.doc('dati/generale').get();
         if (g.exists && g.data().timbro && g.data().timbro === ultimoTimbro) return;
-        const stato = await caricaCloud(); if (!stato) return;
+        const stato = await caricaNovita(); if (!stato) return;
         const nuovi = documenti(stato);
         if (JSON.stringify([...nuovi]) === JSON.stringify([...ultimoSalvato])) return;
         ultimoSalvato = nuovi; prepara(stato); COPIA.aggiorna(); ridisegnaMantenendo();
@@ -4945,7 +4969,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v149';
+  const VERSIONE_APP = 'repub-v150';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
