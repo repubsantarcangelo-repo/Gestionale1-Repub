@@ -697,8 +697,22 @@
       const nf = locale ? (locale.fatture || []).length : 0;
       $('#contenuto').innerHTML = `<div class="card form accesso"><h3>Primo avvio online</h3><p>Il database online è vuoto. Da dove parto?</p>
         <div class="bottoni colonna">${locale ? `<button class="btn primario" id="pa-loc">Porta online i dati di questo dispositivo (${nf} fatture, ${(locale.prodotti || []).length} prodotti)</button>` : ''}
-        <button class="btn" id="pa-prova">Parti dai dati della prova</button></div></div>`;
+        <button class="btn primario" id="pa-file">Carica la copia scaricata dal gestionale vecchio</button>
+        <input type="file" id="pa-file-in" accept=".json,application/json" hidden>
+        <button class="btn" id="pa-prova">Parti dai dati della prova</button></div>
+        <p class="tenue piccolo">La copia è il file che scarichi da Impostazioni › Dati › «Scarica una copia dei dati».</p></div>`;
       if (locale) $('#pa-loc').onclick = () => ok(locale);
+      $('#pa-file').onclick = () => $('#pa-file-in').click();
+      $('#pa-file-in').onchange = (e) => {
+        const f = e.target.files && e.target.files[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          let x = null; try { x = JSON.parse(r.result); } catch (er) { x = null; }
+          if (!x || !Array.isArray(x.prodotti) || !Array.isArray(x.ricette)) { alert('Questo file non è una copia del gestionale.'); return; }
+          if (confirm(`Nella copia ci sono ${x.prodotti.length} prodotti, ${x.ricette.length} ricette e ${(x.fatture || []).length} fatture. Li porto online qui?`)) ok(x);
+        };
+        r.readAsText(f);
+      };
       $('#pa-prova').onclick = () => ok(JSON.parse(JSON.stringify(window.DATI_INIZIALI)));
     });
   }
@@ -4931,7 +4945,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v146';
+  const VERSIONE_APP = 'repub-v147';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
