@@ -147,7 +147,7 @@ input.mini.largo { width: 140px; text-align: left; }
   .grafico { max-height: 240px; }
   .griglia-voci { grid-template-columns: repeat(3, 1fr); }
   .mappa { max-width: 680px; margin: 0 auto 8px; }
-  .fr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; align-items: start; }
+  .fr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-items: start; }
   .fr > .fr-testa, .fr > .tenue { grid-column: 1; }
   .fr > .fr-coll { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
   .fr.evento { display: block; }
@@ -589,3 +589,10 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; dis
 .radd-nome { flex: 1; font-weight: normal; min-width: 0; display: flex; flex-direction: column; } .radd-nome small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .radd-prezzo { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
 .sc-cerca b { font-size: 17px; color: var(--testo); }
+
+.forn-opzioni .interruttore { margin-bottom: 6px; }
+.radd-info { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.radd-chip { font-size: 13px; padding: 2px 8px; border-radius: 10px; background: rgba(29, 84, 70, .08); color: var(--testo); white-space: nowrap; }
+.radd-prezzo small:last-child { font-size: 12px; }
+@media (min-width: 1000px) { .radd-lista { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; } }
+.radd-riga { min-width: 0; } .radd-info { min-width: 0; } .radd-chip { white-space: normal; }

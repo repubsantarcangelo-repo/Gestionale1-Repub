@@ -2070,9 +2070,9 @@
       titolo: f.nome, indietro: '#/fornitori', html: `
       <div class="kpi-griglia">${kpi('Prodotti', prod.length)}${kpi('Fatture registrate', fatt.filter(x => x.stato === 'registrata').length)}</div>
       ${prod.length && !f.servizi ? `<a class="btn primario largo" href="#/formati" data-az="fmt-fornitore" data-id="${id}">Ricontrolla i formati di tutto quello che compriamo da ${esc(f.nome)}</a>` : ''}
-      <div class="card form"><label class="interruttore"><input type="checkbox" data-az="toggle-servizi" data-id="${id}" ${f.servizi ? 'checked' : ''}> Non vende merce (bollette, banca, pagamenti, servizi): le sue fatture restano in archivio e non creano prodotti</label></div>
-      ${!f.servizi ? `<div class="card form"><label class="interruttore"><input type="checkbox" data-az="toggle-casse" data-id="${id}" ${f.casseAMeta ? 'checked' : ''}> Alcuni prodotti in fattura hanno il prezzo a metà: li conto il doppio</label>
-        ${f.casseAMeta ? listaRaddoppia(f) : ''}</div>` : ''}
+      <div class="card form larga forn-opzioni"><label class="interruttore"><input type="checkbox" data-az="toggle-servizi" data-id="${id}" ${f.servizi ? 'checked' : ''}> Non vende merce (bollette, banca, servizi): le fatture non creano prodotti</label>
+        ${!f.servizi ? `<label class="interruttore"><input type="checkbox" data-az="toggle-casse" data-id="${id}" ${f.casseAMeta ? 'checked' : ''}> Alcuni prodotti in fattura hanno il prezzo a metà: li conto il doppio</label>
+        ${f.casseAMeta ? listaRaddoppia(f) : ''}` : ''}</div>
       <div class="card form"><h3>Tipo di spesa</h3><p class="tenue piccolo">Serve per «Costi del locale». ${f.catSpesa ? '' : 'Ora è indovinato dal nome: cambialo se è sbagliato.'}</p>
         <select data-cat-spesa="${id}">${Object.entries(CAT_SPESA).map(([k, v]) => `<option value="${k}" ${categoriaSpesa(f) === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
       <div class="card form"><h3>Contatti</h3>${campo('Nome', 'nome')}${campo('Partita IVA', 'piva')}${campo('Referente', 'referente')}${campo('Telefono', 'telefono', 'tel')}${campo('Email', 'email', 'email')}${campo('Giorni di consegna', 'giorniConsegna')}
@@ -4491,14 +4491,36 @@
     });
     return Object.values(m).filter(x => x.p);
   }
+  // come si compra il prodotto, detto in parole: «al kg», «al pezzo», «cassa da 4,5 kg»
+  function misuraLeggibile(n, u) {
+    n = Number(n) || 0;
+    if (u === 'g') return n >= 1000 ? qta(n / 1000) + ' kg' : qta(n) + ' g';
+    if (u === 'ml') return n >= 1000 ? qta(n / 1000) + ' l' : qta(n) + ' ml';
+    return qta(n) + (n === 1 ? ' pezzo' : ' pezzi');
+  }
+  function formatoLeggibile(p) {
+    const c = String(p.confezione || '').trim().toLowerCase(), n = Number(p.contenuto) || 1;
+    if (p.unita === 'g' && n === 1000 && /^(kg|chilo|kilo)?$/.test(c)) return 'al kg';
+    if (p.unita === 'ml' && n === 1000 && /^(l|lt|litro)?$/.test(c)) return 'al litro';
+    if (p.unita === 'pz' && n === 1) return 'al pezzo';
+    return (c || 'confezione') + ' da ' + misuraLeggibile(n, p.unita);
+  }
+  function perQuanto(p) { const f = formatoLeggibile(p); return /^al /.test(f) ? f : 'a ' + (String(p.confezione || 'confezione').trim().toLowerCase()); }
+  function rigaLeggibile(rg) {
+    const um = String(rg.um || '').toUpperCase().replace(/\./g, '').trim(), q = Number(rg.quantita) || 0;
+    const pu = rg.prezzoUnitario != null ? Number(rg.prezzoUnitario) : (q ? (Number(rg.totale) || 0) / q : null);
+    const cosa = /^(KG|KGM|KGS)$/.test(um) ? qta(q) + ' kg' : /^(N|NR|PZ|PZZ|NUM)$/.test(um) || !um ? qta(q) + (q === 1 ? ' pezzo' : ' pezzi') : qta(q) + ' ' + um.toLowerCase();
+    const al = /^(KG|KGM|KGS)$/.test(um) ? ' al kg' : /^(N|NR|PZ|PZZ|NUM)$/.test(um) || !um ? ' l\'uno' : '';
+    return cosa + (pu != null ? ' a ' + euro(pu) + al : '');
+  }
   function listaRaddoppia(fo) {
     const scelti = new Set(fo.raddoppia || []), ord = ui.raddOrd || 'data';
     const l = prodottiDelFornitore(fo.id).sort((a, b) => ord === 'nome' ? a.p.nomeBreve.localeCompare(b.p.nomeBreve) : (b.data.localeCompare(a.data) || a.p.nomeBreve.localeCompare(b.p.nomeBreve)));
     return `<p class="tenue piccolo">Spunta i prodotti che in fattura hanno il prezzo a metà: tutte le loro righe di questo fornitore le conto il doppio, anche nelle fatture già registrate. Gli altri restano come in fattura.</p>
       <div class="filtri-ric"><div class="segmentato">${[['data', 'Ultima fattura'], ['nome', 'Dalla A alla Z']].map(([k, v]) => `<button class="${ord === k ? 'on' : ''}" data-az="radd-ord" data-v="${k}">${v}</button>`).join('')}</div><span class="tenue piccolo">${scelti.size} di ${l.length} spuntati</span></div>
       <div class="radd-lista">${l.map(x => { const on = scelti.has(x.p.id), pf = x.rg ? (x.rg.totale && x.rg.quantita ? x.rg.totale / x.rg.quantita : x.rg.prezzoUnitario) : null; return `<label class="radd-riga ${on ? 'on' : ''}"><input type="checkbox" data-radd="${fo.id}" data-id="${x.p.id}" ${on ? 'checked' : ''}>
-        <span class="radd-nome"><b>${esc(x.p.nomeBreve)}</b><small class="tenue">${x.data ? 'ultima fattura ' + dataIt(x.data) : ''}${x.rg ? ' · ' + esc(x.rg.descrizione || '') : ''}</small></span>
-        <span class="radd-prezzo">${pf != null ? `<small class="tenue">in fattura ${euro(pf)}</small>` : ''}<b>${euro(M.prezzo(x.p))}</b></span></label>`; }).join('') || '<p class="tenue">Ancora nessuna fattura registrata.</p>'}</div>`;
+        <span class="radd-nome"><b>${esc(x.p.nomeBreve)}</b><span class="radd-info"><span class="radd-chip">Formato: ${esc(formatoLeggibile(x.p))}</span>${x.rg ? `<span class="radd-chip">In fattura: ${esc(rigaLeggibile(x.rg))}</span>` : ''}</span><small class="tenue">${x.data ? 'ultima fattura ' + dataIt(x.data) : ''}${x.rg ? ' · ' + esc(x.rg.descrizione || '') : ''}</small></span>
+        <span class="radd-prezzo">${pf != null ? `<small class="tenue">in fattura ${euro(pf)}</small>` : ''}<b>${euro(M.prezzo(x.p))}</b><small class="tenue">${esc(perQuanto(x.p))}</small></span></label>`; }).join('') || '<p class="tenue">Ancora nessuna fattura registrata.</p>'}</div>`;
   }
   // rifà i prezzi delle fatture registrate di un fornitore secondo la scelta attuale
   function ricalcolaRaddoppi(fo) {
@@ -4968,7 +4990,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v151';
+  const VERSIONE_APP = 'repub-v152';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
