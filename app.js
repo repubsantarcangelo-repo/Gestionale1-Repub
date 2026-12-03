@@ -2518,13 +2518,32 @@
       const diff = ora ? ora.prezzo - min.e.prezzo : 0;
       l.push({ p, voci, min, ora, conf, risp: diff > 0 ? diff * conf : 0 });
     });
-    l.sort((a, b) => b.risp - a.risp || a.p.nomeBreve.localeCompare(b.p.nomeBreve));
+    // più modi per mettere in fila, e un filtro per reparto
+    const ord = ui.ccmOrd || 'risparmio', rep = ui.ccmRep || '';
+    const ultima = (x) => x.voci.reduce((m, v) => v.e.data > m ? v.e.data : m, '');
+    const scarto = (x) => x.voci.length > 1 ? x.voci[x.voci.length - 1].e.prezzo / x.min.e.prezzo - 1 : 0;
+    const ORD = {
+      risparmio: (a, b) => b.risp - a.risp,
+      nome: () => 0,
+      recenti: (a, b) => ultima(b).localeCompare(ultima(a)),
+      differenza: (a, b) => scarto(b) - scarto(a),
+      fornitore: (a, b) => a.min.f.nome.localeCompare(b.min.f.nome),
+      categoria: (a, b) => String(a.p.categoria || '').localeCompare(String(b.p.categoria || '')),
+      cambiare: (a, b) => ((b.ora && b.ora.prezzo > b.min.e.prezzo * 1.03) ? 1 : 0) - ((a.ora && a.ora.prezzo > a.min.e.prezzo * 1.03) ? 1 : 0) || b.risp - a.risp
+    };
+    const tutti = l.length;
+    for (let i = l.length - 1; i >= 0; i--) if (rep && M.reparto(l[i].p) !== rep) l.splice(i, 1);
+    l.sort((a, b) => (ORD[ord] || ORD.risparmio)(a, b) || a.p.nomeBreve.localeCompare(b.p.nomeBreve));
     const tot = l.reduce((t, x) => t + x.risp, 0);
     const unita = (p, prezzo) => { const c = p.contenuto || 1; return p.unita === 'pz' ? (c > 1 ? euro(prezzo / c) + ' al pezzo' : '') : euro(prezzo / c * 1000) + (p.unita === 'g' ? ' al kg' : ' al litro'); };
     return {
       titolo: 'Chi costa meno', indietro: '#/altro', html: `
       <p class="tenue">I prodotti che compri da più fornitori, con l'ultimo prezzo di ciascuno. Il più conveniente è in verde. Se due prodotti uguali sono ancora separati (per esempio due Coca-Cola), uniscili in Prodotti › Altro › «Unisci più prodotti in uno» e compariranno qui.</p>
-      <div class="kpi-griglia">${kpi('Prodotti con più fornitori', String(l.length))}${per ? kpi('Risparmio in un anno', euro(tot, 0), 'comprando sempre dal più conveniente, con le vendite di ' + esc(per)) : ''}</div>
+      <div class="filtri-ric">
+        <label class="piccolo">Metti in fila<select data-ccm="ccmOrd">${[['risparmio', 'Risparmio in un anno'], ['cambiare', 'Prima quelli dove paghi di più'], ['differenza', 'Differenza di prezzo più grande'], ['nome', 'Nome, dalla A alla Z'], ['recenti', 'Ultima fattura, dalla più recente'], ['fornitore', 'Fornitore più conveniente'], ['categoria', 'Categoria']].map(([k, v]) => `<option value="${k}" ${ord === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <div class="segmentato">${[['', 'Tutto'], ['Bar', 'Bar'], ['Cucina', 'Cucina']].map(([k, v]) => `<button class="${rep === k ? 'on' : ''}" data-az="ccm-rep" data-v="${k}">${v}</button>`).join('')}</div>
+      </div>
+      <div class="kpi-griglia">${kpi('Prodotti con più fornitori', String(l.length) + (l.length !== tutti ? ' di ' + tutti : ''))}${per ? kpi('Risparmio in un anno', euro(tot, 0), 'comprando sempre dal più conveniente, con le vendite di ' + esc(per)) : ''}</div>
       ${l.length ? l.map(x => `<div class="card"><div class="riga-testa"><a href="#/prodotto/${x.p.id}"><b>${esc(x.p.nomeBreve)}</b></a>${x.risp > 0.5 ? `<span class="badge verde">risparmi ${euro(x.risp, 0)} l'anno</span>` : ''}</div>
         ${x.voci.map((v, k) => `<div class="riga piccola ${k === 0 ? 'migliore' : ''}"><span>${esc(v.f.nome)}<small>${dataIt(v.e.data)}${x.ora && Math.abs(x.ora.prezzo - v.e.prezzo) < 0.005 ? ' · è il prezzo che uso adesso' : ''}</small></span><span class="destra"><b>${euro(v.e.prezzo)}</b><small>${unita(x.p, v.e.prezzo)}${k > 0 ? ' · +' + n2((v.e.prezzo / x.min.e.prezzo - 1) * 100, 0) + '%' : ''}</small></span></div>`).join('')}</div>`).join('') : '<div class="card"><p class="tenue">Nessun prodotto comprato da più di un fornitore.</p></div>'}`
     };
@@ -4575,6 +4594,7 @@
     if (!confirm(`Tolgo il prezzo scritto a mano di ${euro(e.prezzo)} del ${dataIt(e.data)}? ${p.nomeBreve} tornerà al prezzo dell'ultima fattura.`)) return;
     p.prezzi.splice(i, 1); M.svuota(); salva(); ridisegnaMantenendo(); avviso(`${p.nomeBreve}: ora ${euro(M.prezzo(p))}`);
   };
+  AZ['ccm-rep'] = (el) => { ui.ccmRep = el.dataset.v; ridisegnaMantenendo(); };
   AZ['radd-ord'] = (el) => { ui.raddOrd = el.dataset.v; ridisegnaMantenendo(); };
   AZ['toggle-casse'] = (el) => {
     const fo = M.fornitore(el.dataset.id); if (!fo) return; fo.casseAMeta = el.checked; if (fo.casseAMeta && !Array.isArray(fo.raddoppia)) fo.raddoppia = [];
@@ -4963,6 +4983,7 @@
       } else rg.confezioniPerUnita = numDa(el.value) || 1;
       salva(); ridisegnaMantenendo(); return;
     }
+    if (d.ccm) { ui[d.ccm] = el.value; ridisegnaMantenendo(); return; }
     if (d.scProd != null) { ui.scProd = el.value; ridisegnaMantenendo(); return; }
     if (d.radd) {
       const fo = M.fornitore(d.radd); if (!fo) return;
@@ -5031,7 +5052,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v156';
+  const VERSIONE_APP = 'repub-v157';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
