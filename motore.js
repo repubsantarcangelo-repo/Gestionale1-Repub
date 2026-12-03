@@ -21,7 +21,29 @@
   // misure da bar per i liquidi nelle ricette: si scrivono in dash o drop, il costo si fa in ml
   M.MISURE = { dash: 0.8, drop: 0.05 };
   M.mlMisura = (m) => { const v = Number(((S && S.impostazioni) || {})[m === 'dash' ? 'mlDash' : 'mlDrop']); return v > 0 ? v : M.MISURE[m]; };
-  M.qtaRiga = (rg) => (Number(rg.quantita) || 0) * (rg.misura && M.MISURE[rg.misura] ? M.mlMisura(rg.misura) : 1);
+  // quantità di una riga nell'unità del prodotto: dash e drop diventano ml; «conf» vuol dire a pezzo/cestino/cassa intera
+  M.qtaRiga = (rg) => {
+    const q = Number(rg.quantita) || 0;
+    if (rg.misura === 'conf') { const o = rg.rif && rg.rif.startsWith('p:') && M.prodotto ? M.prodotto(rg.rif.slice(2)) : null; return q * ((o && Number(o.contenuto)) || 1); }
+    return q * (rg.misura && M.MISURE[rg.misura] ? M.mlMisura(rg.misura) : 1);
+  };
+  // si può contare «a pezzo» un prodotto comprato a pezzo/cestino/cassa che però è segnato a grammi o ml
+  M.contaAPezzo = (p) => !!p && (p.unita === 'g' || p.unita === 'ml') && (Number(p.contenuto) || 1) > 1 && !/^(kg|chilo|kilo|l|lt|litro|g|ml)$/i.test(String(p.confezione || '').trim()) && !(Number(p.contenuto) === 1000 && /^(kg|l)?$/i.test(String(p.confezione || '').trim()));
+  // quando cambia l'unità di un prodotto, le ricette che lo usano restano giuste
+  M.convertiRicettePerFormato = function (prima, dopo) {
+    if (!prima || !dopo || prima.unita === dopo.unita) return 0;
+    let n = 0; const rif = 'p:' + dopo.id;
+    S.ricette.forEach(r => (r.righe || []).forEach(rg => {
+      if (rg.rif !== rif) return;
+      if (prima.unita === 'pz' && (dopo.unita === 'g' || dopo.unita === 'ml')) { if (!rg.misura) { rg.misura = 'conf'; n++; } }
+      else if (dopo.unita === 'pz') {
+        if (rg.misura === 'conf') { delete rg.misura; n++; }
+        else if (!rg.misura && (Number(prima.contenuto) || 1) > 1) { rg.quantita = Math.round((Number(rg.quantita) || 0) / Number(prima.contenuto) * 1000) / 1000; n++; }
+      }
+    }));
+    if (n) M.svuota();
+    return n;
+  };
 
   let S = null;            // stato
   let simulazione = null;  // { prodottoId: prezzo } per il simulatore

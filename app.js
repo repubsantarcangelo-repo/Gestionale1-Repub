@@ -1356,6 +1356,7 @@
           <div><span>Formato</span><b>${esc(p.confezione)} da ${qta(p.contenuto)} ${esc(p.unita)}</b></div>
           ${p.speciale === 'olio' ? `<div><span>Costo</span><b>${euro(rif && rif.valore)} per kg di cibo fritto</b></div><div><span></span><a class="link" href="#/olio">Calcolo del costo dell'olio ›</a></div>` : `
           <div><span>Prezzo senza IVA</span><b>${euro(pr)}${M.prezzoVoce(p) && M.prezzoVoce(p).media ? ' (media)' : ''}</b></div>
+          ${(() => { const v = M.prezzoVoce(p), fo = v && v.raddoppiato && M.fornitore(v.fornitoreId); return fo ? `<div class="raddoppio-nota"><span>×2 per tua scelta</span><b>In fattura ${euro(v.prezzo / 2)}: lo conto il doppio perché l'hai spuntato tra i prodotti a prezzo a metà di <a href="#/fornitore/${fo.id}">${esc(nomeFornBreve(fo.nome) || fo.nome)}</a></b></div>` : ''; })()}
           <div><span>IVA ${n2(p.iva, 0)}%</span><b>${euro(conIva)} con IVA</b></div>
           <div><span>Prezzo di riferimento</span><b>${rif ? n2(rif.valore) + ' ' + rif.etichetta : '—'}</b></div>`}
           ${p.speciale || p.unita === 'ml' ? '' : `<div><span>Resa</span><b>${qta(p.resa || 100)}%${p.resa && p.resa !== 100 ? ` <small class="tenue">scarto ${qta(Math.round((100 - p.resa) * 10) / 10)}%</small>` : ''} <a class="link" href="#/scarti/${p.id}">Calcola ›</a></b></div>`}
@@ -1783,7 +1784,7 @@
       const link = rg.rif.startsWith('p:') ? '#/prodotto/' + rg.rif.slice(2) : '#/ricetta/' + rg.rif.slice(2);
       const quota = rg.costo != null && cr.totale ? rg.costo / cr.totale : null;
       const fonte = rg.rif.startsWith('p:') ? (o ? fontePrezzo(o) : '') : provvisoriaDaFoglio(o) ? '<small class="fonte giallo-t">preparazione con il costo provvisorio del tuo foglio</small>' : '';
-      return `<tr><td><a href="${link}">${esc(M.nomeRif(rg.rif))}</a>${rg.nota ? `<small>${esc(rg.nota)}</small>` : ''}${fonte}</td><td class="n">${qta(rg.quantita)}${rg.misura && M.MISURE[rg.misura] ? misuraTesto(rg) : ' ' + esc(M.unitaRif(rg.rif))}</td><td class="n">${rg.costo == null ? '<span class="badge rosso">manca</span>' : euro(rg.costo, 3)}</td><td class="n tenue">${perc(quota, 0)}</td></tr>`;
+      return `<tr><td><a href="${link}">${esc(M.nomeRif(rg.rif))}</a>${rg.nota ? `<small>${esc(rg.nota)}</small>` : ''}${fonte}</td><td class="n">${qta(rg.quantita)}${rg.misura && (M.MISURE[rg.misura] || rg.misura === 'conf') ? misuraTesto(rg) : ' ' + esc(M.unitaRif(rg.rif))}</td><td class="n">${rg.costo == null ? '<span class="badge rosso">manca</span>' : euro(rg.costo, 3)}</td><td class="n tenue">${perc(quota, 0)}</td></tr>`;
     }).join('') + (r.costiExtra || []).map(e => `<tr><td>${esc(e.nome)}</td><td></td><td class="n">${euro(e.costo, 3)}</td><td class="n tenue">${perc(cr.totale ? e.costo / cr.totale : null, 0)}</td></tr>`).join('')
       + (cr.gruppo || []).map(g => `<tr><td>${g.rif ? `<a href="#/prodotto/${g.rif.slice(2)}">${esc(M.nomeRif(g.rif))}</a>` : esc(g.nome || 'costo')}<small class="fonte"><a href="#/costi-gruppo/${r.tipo}">dal gruppo ${esc(M.TIPI[r.tipo] || '')}</a></small></td><td class="n">${g.rif ? qta(g.quantita) + ' ' + esc(M.unitaRif(g.rif)) : ''}</td><td class="n">${g.costo == null ? '<span class="badge giallo">senza prezzo</span>' : euro(g.costo, 3)}</td><td class="n tenue">${perc(g.costo != null && cr.totale ? g.costo / cr.totale : null, 0)}</td></tr>`).join('');
     return {
@@ -3087,7 +3088,12 @@
     if (!nuovo && pr != null && pr > 0 && (prima == null || Math.round(pr * 100) !== Math.round(prima * 100))) b.prezzi.push({ data: M.oggi(), fornitoreId: b.fornitoreId || null, prezzo: pr, origine: 'a mano' });
     b.daCompletare = false;
     if (nuovo) { if (pr != null) b.prezzi.push({ data: M.oggi(), fornitoreId: b.fornitoreId, prezzo: pr, origine: 'a mano' }); b.interno = !b.fornitoreId; S.prodotti.push(b); }
-    else { const i = S.prodotti.findIndex(p => p.id === b.id); if (i >= 0) S.prodotti[i] = b; else S.prodotti.push(b); }
+    else {
+      const i = S.prodotti.findIndex(p => p.id === b.id), vecchio = i >= 0 ? S.prodotti[i] : null;
+      if (i >= 0) S.prodotti[i] = b; else S.prodotti.push(b);
+      const n = M.convertiRicettePerFormato(vecchio && { unita: vecchio.unita, contenuto: vecchio.contenuto }, b);
+      if (n) setTimeout(() => avviso(`Ho sistemato ${n} ${n === 1 ? 'riga' : 'righe'} di ricette che usano ${b.nomeBreve}, così i costi restano giusti.`), 300);
+    }
     ui.bozza = null; M.svuota(); salva(); return b;
   }
   AZ['elimina-prodotto'] = () => {
@@ -3253,14 +3259,18 @@
   AZ['salva-ricetta'] = () => { const b = salvaBozzaRicetta(); if (b) vai('#/ricetta/' + b.id); };
   // unità di una riga di ricetta: per i liquidi si può scegliere ml, dash o drop
   function unitaRiga(rg, k) {
-    const u = M.unitaRif(rg.rif);
-    if (u !== 'ml') return `<span class="u">${esc(u)}</span>`;
-    return `<select class="u u-scelta" data-r="${k}" data-k="misura" aria-label="Misura">${[['', 'ml'], ['dash', 'dash'], ['drop', 'drop']].map(([v, t]) => `<option value="${v}" ${(rg.misura || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const u = M.unitaRif(rg.rif), p = rg.rif && rg.rif.startsWith('p:') ? M.prodotto(rg.rif.slice(2)) : null;
+    const scelte = [['', u]].concat(u === 'ml' ? [['dash', 'dash'], ['drop', 'drop']] : []).concat(M.contaAPezzo(p) ? [['conf', String(p.confezione || 'pezzo').trim().toLowerCase() + ' (' + qta(p.contenuto) + ' ' + p.unita + ')']] : []);
+    if (scelte.length === 1) return `<span class="u">${esc(u)}</span>`;
+    return `<select class="u u-scelta" data-r="${k}" data-k="misura" aria-label="Misura">${scelte.map(([v, t]) => `<option value="${v}" ${(rg.misura || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   }
-  const misuraTesto = (rg) => rg.misura && M.MISURE[rg.misura] ? ` ${rg.misura} <small class="tenue">(${String(Math.round(M.qtaRiga(rg) * 100) / 100).replace('.', ',')} ml)</small>` : '';
+  const misuraTesto = (rg) => {
+    if (rg.misura === 'conf') { const p = M.prodotto(rg.rif.slice(2)); return p ? ` ${esc(String(p.confezione || 'pezzo').trim().toLowerCase())} <small class="tenue">(${qta(M.qtaRiga(rg))} ${esc(p.unita)})</small>` : ''; }
+    return rg.misura && M.MISURE[rg.misura] ? ` ${rg.misura} <small class="tenue">(${String(Math.round(M.qtaRiga(rg) * 100) / 100).replace('.', ',')} ml)</small>` : '';
+  };
   function salvaBozzaRicetta() {
     const b = ui.bozza; if (!b.nome.trim()) { alert('Scrivi il nome.'); return null; }
-    b.righe = b.righe.filter(rg => rg.rif).map(rg => { Object.assign(rg, { quantita: numDa(rg.quantita) || 0 }); if (!rg.misura || M.unitaRif(rg.rif) !== 'ml') delete rg.misura; return rg; });
+    b.righe = b.righe.filter(rg => rg.rif).map(rg => { Object.assign(rg, { quantita: numDa(rg.quantita) || 0 }); if (!rg.misura || (rg.misura === 'conf' ? !M.contaAPezzo(M.prodotto(String(rg.rif).slice(2))) : M.unitaRif(rg.rif) !== 'ml')) delete rg.misura; return rg; });
     b.costiExtra = (b.costiExtra || []).filter(e => e.nome || e.costo).map(e => Object.assign(e, { costo: numDa(e.costo) || 0 }));
     b.asporto = (b.asporto || []).filter(a => a.rif).map(a => Object.assign(a, { quantita: numDa(a.quantita) || 1 }));
     b.prezzo = numDa(b.prezzo); b.resa = numDa(b.resa);
@@ -4978,7 +4988,9 @@
     }
     if (d.ctrl) {
       const p = M.prodotto(d.ctrl); if (!p) return;
+      const prima = { unita: p.unita, contenuto: p.contenuto };
       p[d.k] = d.k === 'contenuto' ? (numDa(el.value) || 1) : el.value.trim();
+      if (d.k === 'unita') { const n = M.convertiRicettePerFormato(prima, p); if (n) avviso(`Ho sistemato ${n} ${n === 1 ? 'riga' : 'righe'} di ricette che usano ${p.nomeBreve}.`); }
       salva(); if (d.k !== 'nomeBreve') ridisegnaMantenendo(); return;
     }
     if (d.azChange === 'ctrl-unisci' && el.value) {
@@ -5011,7 +5023,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v154';
+  const VERSIONE_APP = 'repub-v155';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
