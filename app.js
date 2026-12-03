@@ -2539,13 +2539,14 @@
     return {
       titolo: 'Chi costa meno', indietro: '#/altro', html: `
       <p class="tenue">I prodotti che compri da più fornitori, con l'ultimo prezzo di ciascuno. Il più conveniente è in verde. Se due prodotti uguali sono ancora separati (per esempio due Coca-Cola), uniscili in Prodotti › Altro › «Unisci più prodotti in uno» e compariranno qui.</p>
+      <input class="cerca" type="search" placeholder="Cerca un prodotto o un fornitore" value="${esc(ui.ccmCerca || '')}" data-filtro="ccm">
       <div class="filtri-ric">
         <label class="piccolo">Metti in fila<select data-ccm="ccmOrd">${[['risparmio', 'Risparmio in un anno'], ['cambiare', 'Prima quelli dove paghi di più'], ['differenza', 'Differenza di prezzo più grande'], ['nome', 'Nome, dalla A alla Z'], ['recenti', 'Ultima fattura, dalla più recente'], ['fornitore', 'Fornitore più conveniente'], ['categoria', 'Categoria']].map(([k, v]) => `<option value="${k}" ${ord === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <div class="segmentato">${[['', 'Tutto'], ['Bar', 'Bar'], ['Cucina', 'Cucina']].map(([k, v]) => `<button class="${rep === k ? 'on' : ''}" data-az="ccm-rep" data-v="${k}">${v}</button>`).join('')}</div>
       </div>
       <div class="kpi-griglia">${kpi('Prodotti con più fornitori', String(l.length) + (l.length !== tutti ? ' di ' + tutti : ''))}${per ? kpi('Risparmio in un anno', euro(tot, 0), 'comprando sempre dal più conveniente, con le vendite di ' + esc(per)) : ''}</div>
-      ${l.length ? l.map(x => `<div class="card"><div class="riga-testa"><a href="#/prodotto/${x.p.id}"><b>${esc(x.p.nomeBreve)}</b></a>${x.risp > 0.5 ? `<span class="badge verde">risparmi ${euro(x.risp, 0)} l'anno</span>` : ''}</div>
-        ${x.voci.map((v, k) => `<div class="riga piccola ${k === 0 ? 'migliore' : ''}"><span>${esc(v.f.nome)}<small>${dataIt(v.e.data)}${x.ora && Math.abs(x.ora.prezzo - v.e.prezzo) < 0.005 ? ' · è il prezzo che uso adesso' : ''}</small></span><span class="destra"><b>${euro(v.e.prezzo)}</b><small>${unita(x.p, v.e.prezzo)}${k > 0 ? ' · +' + n2((v.e.prezzo / x.min.e.prezzo - 1) * 100, 0) + '%' : ''}</small></span></div>`).join('')}</div>`).join('') : '<div class="card"><p class="tenue">Nessun prodotto comprato da più di un fornitore.</p></div>'}`
+      <div id="lista-ccm">${l.length ? l.map(x => `<div class="card" data-nome="${esc(normCassa(x.p.nomeBreve + ' ' + (x.p.nomeCompleto || '') + ' ' + x.voci.map(v => v.f.nome).join(' ')))}" ${ui.ccmCerca && !normCassa(x.p.nomeBreve + ' ' + (x.p.nomeCompleto || '') + ' ' + x.voci.map(v => v.f.nome).join(' ')).includes(normCassa(ui.ccmCerca)) ? 'hidden' : ''}><div class="riga-testa"><a href="#/prodotto/${x.p.id}"><b>${esc(x.p.nomeBreve)}</b></a>${x.risp > 0.5 ? `<span class="badge verde">risparmi ${euro(x.risp, 0)} l'anno</span>` : ''}</div>
+        ${x.voci.map((v, k) => `<div class="riga piccola ${k === 0 ? 'migliore' : ''}"><span>${esc(v.f.nome)}<small>${dataIt(v.e.data)}${x.ora && Math.abs(x.ora.prezzo - v.e.prezzo) < 0.005 ? ' · è il prezzo che uso adesso' : ''}</small></span><span class="destra"><b>${euro(v.e.prezzo)}</b><small>${unita(x.p, v.e.prezzo)}${k > 0 ? ' · +' + n2((v.e.prezzo / x.min.e.prezzo - 1) * 100, 0) + '%' : ''}</small></span></div>`).join('')}</div>`).join('') : '<div class="card"><p class="tenue">Nessun prodotto comprato da più di un fornitore.</p></div>'}</div>`
     };
   };
 
@@ -4831,6 +4832,7 @@
     const el = e.target; const d = el.dataset;
     if (d.filtro === 'vendFiltro') { ui.vendFiltro = el.value; const f = el.value.toLowerCase(); document.querySelectorAll('.vend-riga').forEach(x => { x.style.display = !f || x.textContent.toLowerCase().includes(f) ? '' : 'none'; }); document.querySelectorAll('.griglia-vend > .card').forEach(c => { c.style.display = [...c.querySelectorAll('.vend-riga')].some(x => x.style.display !== 'none') ? '' : 'none'; }); return; }
     if (d.filtro === 'fatture') { ui.filtroFatt = el.value; const x = $('#lista-fatt'); if (x) x.innerHTML = listaFatture(); return; }
+    if (d.filtro === 'ccm') { ui.ccmCerca = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-ccm [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'fornitori') { ui.filtroForn = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-forn [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'prodotti') { ui.filtroProdotti = el.value; $('#lista').innerHTML = listaProdotti(); return; }
     if (d.filtro === 'ricette') {
@@ -5052,7 +5054,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v157';
+  const VERSIONE_APP = 'repub-v158';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
