@@ -1356,6 +1356,14 @@
           <div><span>Formato</span><b>${esc(p.confezione)} da ${qta(p.contenuto)} ${esc(p.unita)}</b></div>
           ${p.speciale === 'olio' ? `<div><span>Costo</span><b>${euro(rif && rif.valore)} per kg di cibo fritto</b></div><div><span></span><a class="link" href="#/olio">Calcolo del costo dell'olio ›</a></div>` : `
           <div><span>Prezzo senza IVA</span><b>${euro(pr)}${M.prezzoVoce(p) && M.prezzoVoce(p).media ? ' (media)' : ''}</b></div>
+          ${(() => {
+            // il fornitore che oggi costa meno (fra gli ultimi prezzi di ognuno), se è più basso di quello usato
+            const v = M.prezzoVoce(p); if (!v || v.media) return '';
+            const voci = Object.entries(M.ultimiPerFornitore(p)).filter(([k, e]) => k !== '_' && e.prezzo > 0 && M.fornitore(k)).map(([k, e]) => ({ f: M.fornitore(k), e })).sort((a, b) => a.e.prezzo - b.e.prezzo);
+            const min = voci[0];
+            if (!min || min.f.id === v.fornitoreId || min.e.prezzo >= v.prezzo * 0.97) return '';
+            return `<div class="piu-conveniente"><span>Costa meno da</span><b>${esc(nomeFornBreve(min.f.nome) || min.f.nome)}: ${euro(min.e.prezzo)} <small class="tenue">(${dataIt(min.e.data)})</small><br><small class="tenue">Oggi le ricette usano ${euro(v.prezzo)}, l'ultimo pagato. <a href="#/chi-costa-meno">Chi costa meno ›</a></small></b></div>`;
+          })()}
           ${(() => { const v = M.prezzoVoce(p), fo = v && v.raddoppiato && M.fornitore(v.fornitoreId); return fo ? `<div class="raddoppio-nota"><span>×2 per tua scelta</span><b>In fattura ${euro(v.prezzo / 2)}: lo conto il doppio perché l'hai spuntato tra i prodotti a prezzo a metà di <a href="#/fornitore/${fo.id}">${esc(nomeFornBreve(fo.nome) || fo.nome)}</a></b></div>` : ''; })()}
           <div><span>IVA ${n2(p.iva, 0)}%</span><b>${euro(conIva)} con IVA</b></div>
           <div><span>Prezzo di riferimento</span><b>${rif ? n2(rif.valore) + ' ' + rif.etichetta : '—'}</b></div>`}
@@ -5023,7 +5031,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v155';
+  const VERSIONE_APP = 'repub-v156';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
