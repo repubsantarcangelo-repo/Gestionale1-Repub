@@ -135,6 +135,16 @@
       S.fornitori.forEach(fo => { if (fo.piva === '04686340409' || /frutteria/i.test(fo.nome || '')) fo.casseAMeta = true; });
       S.casseFrutteria = true;
     }
+    // una volta: via i prezzi «a mano» nati solo arrotondando ai centesimi il prezzo della fattura (salvando la scheda)
+    if (!S.puliziaArrotondati1) {
+      S.prodotti.forEach(p => {
+        const l = (p.prezzi || []).slice().sort((a, b) => a.data < b.data ? -1 : 1);
+        const via = new Set();
+        l.forEach((e, i) => { if (e.origine !== 'a mano' || !i) return; const prima = l.slice(0, i).reverse().find(x => !via.has(x)); if (prima && prima.origine !== 'a mano' && Math.round(prima.prezzo * 100) === Math.round(e.prezzo * 100) && (!e.fornitoreId || e.fornitoreId === prima.fornitoreId)) via.add(e); });
+        if (via.size) p.prezzi = p.prezzi.filter(e => !via.has(e));
+      });
+      S.puliziaArrotondati1 = true; M.svuota();
+    }
     // una volta: i prodotti da raddoppiare si scelgono a mano; parto da quelli che oggi hanno righe «CASSA»
     S.fornitori.forEach(fo => {
       if (fo.casseAMeta && !Array.isArray(fo.raddoppia)) {
@@ -1360,7 +1370,7 @@
       ${(p.allergeni || []).length ? `<div class="card"><h3>Allergeni</h3><div class="chips">${p.allergeni.map(a => `<span class="chip on">${esc(a)}</span>`).join('')}</div></div>` : ''}
       ${p.speciale ? '' : `<div class="card"><h3>Storico dei prezzi</h3>
         ${grafico(storico.map(e => ({ data: e.data, y: e.prezzo })), 'Prezzo')}
-        ${(() => { const rigaP = e => `<tr><td>${dataIt(e.data)}</td><td>${esc(nomeFornBreve((M.fornitore(e.fornitoreId) || {}).nome) || '—')}</td><td class="n">${euro(e.prezzo)}${e.sconto ? `<small>sconto ${n2(e.sconto, 0)}%</small>` : ''}${e.raddoppiato ? '<small>×2</small>' : ''}</td><td>${e.fatturaId ? `<a href="#/fattura/${e.fatturaId}">${esc(String(e.origine || '').replace(/^Fattura /, 'n. '))}</a>` : esc(e.origine || 'a mano')}</td></tr>`;
+        ${(() => { const rigaP = e => `<tr><td>${dataIt(e.data)}</td><td>${esc(nomeFornBreve((M.fornitore(e.fornitoreId) || {}).nome) || '—')}</td><td class="n">${euro(e.prezzo)}${e.sconto ? `<small>sconto ${n2(e.sconto, 0)}%</small>` : ''}${e.raddoppiato ? '<small>×2</small>' : ''}</td><td>${e.fatturaId ? `<a href="#/fattura/${e.fatturaId}">${esc(String(e.origine || '').replace(/^Fattura /, 'n. '))}</a>` : `${esc(e.origine || 'a mano')} <button class="btn-x" data-az="togli-prezzo" data-id="${p.id}" data-i="${(p.prezzi || []).indexOf(e)}" title="Togli questo prezzo">✕</button>`}</td></tr>`;
           const testa = '<tr><th>Data</th><th>Fornitore</th><th class="n">Prezzo</th><th>Da</th></tr>', l = storico.slice().reverse();
           return `<table class="tab">${testa}${l.slice(0, 8).map(rigaP).join('')}</table>${l.length > 8 ? `<details><summary>Vedi tutti i ${l.length} prezzi</summary><table class="tab">${l.slice(8).map(rigaP).join('')}</table></details>` : ''}`; })()}
         <button class="btn piccolo" data-az="prezzo-mano" data-id="${p.id}">＋ Aggiungi un prezzo a mano</button></div>`}
@@ -3073,7 +3083,8 @@
     const nuovo = b._per === 'p:nuovo';
     delete b._per; delete b._prezzo; delete b._prezzoPrima; delete b._iniz;
     b.prezzi = b.prezzi || [];
-    if (!nuovo && pr != null && pr > 0 && (prima == null || Math.abs(pr - prima) > 0.004)) b.prezzi.push({ data: M.oggi(), fornitoreId: b.fornitoreId || null, prezzo: pr, origine: 'a mano' });
+    // il campo mostra il prezzo arrotondato ai centesimi: se non l'hai cambiato, non è un prezzo nuovo
+    if (!nuovo && pr != null && pr > 0 && (prima == null || Math.round(pr * 100) !== Math.round(prima * 100))) b.prezzi.push({ data: M.oggi(), fornitoreId: b.fornitoreId || null, prezzo: pr, origine: 'a mano' });
     b.daCompletare = false;
     if (nuovo) { if (pr != null) b.prezzi.push({ data: M.oggi(), fornitoreId: b.fornitoreId, prezzo: pr, origine: 'a mano' }); b.interno = !b.fornitoreId; S.prodotti.push(b); }
     else { const i = S.prodotti.findIndex(p => p.id === b.id); if (i >= 0) S.prodotti[i] = b; else S.prodotti.push(b); }
@@ -4524,7 +4535,7 @@
       <div class="filtri-ric"><div class="segmentato">${[['data', 'Ultima fattura'], ['nome', 'Dalla A alla Z'], ['formato', 'Pezzo o kg']].map(([k, v]) => `<button class="${ord === k ? 'on' : ''}" data-az="radd-ord" data-v="${k}">${v}</button>`).join('')}</div><span class="tenue piccolo">${scelti.size} di ${l.length} spuntati</span></div>
       <div class="radd-lista">${l.map(x => { const on = scelti.has(x.p.id), pf = x.rg ? (x.rg.totale && x.rg.quantita ? x.rg.totale / x.rg.quantita : x.rg.prezzoUnitario) : null; return `<label class="radd-riga ${on ? 'on' : ''}"><input type="checkbox" data-radd="${fo.id}" data-id="${x.p.id}" ${on ? 'checked' : ''}>
         <span class="radd-nome"><b>${esc(x.p.nomeBreve)}</b><span class="radd-info"><span class="radd-chip">Formato: ${esc(formatoLeggibile(x.p))}</span>${x.rg ? `<span class="radd-chip">In fattura: ${esc(rigaLeggibile(x.rg))}</span>` : ''}</span><small class="tenue">${x.data ? 'ultima fattura ' + dataIt(x.data) : ''}${x.rg ? ' · ' + esc(x.rg.descrizione || '') : ''}</small></span>
-        <span class="radd-prezzo">${pf != null ? `<small class="tenue">in fattura ${euro(pf)}</small>` : ''}<b>${euro(M.prezzo(x.p))}</b><small class="tenue">${esc(perQuanto(x.p))}</small></span></label>`; }).join('') || '<p class="tenue">Ancora nessuna fattura registrata.</p>'}</div>`;
+        <span class="radd-prezzo">${pf != null ? `<small class="tenue">in fattura ${euro(pf)}</small>` : ''}<b>${euro(M.prezzo(x.p))}</b><small class="tenue">${esc(perQuanto(x.p))}</small></span></label>${(() => { const v = M.prezzoVoce(x.p); return v && !v.fatturaId && v.origine === 'a mano' ? `<div class="radd-mano">Vale il prezzo scritto a mano il ${dataIt(v.data)} (${euro(v.prezzo)}), non quello della fattura: il raddoppio non si vede. <button class="btn piccolo" data-az="togli-prezzo" data-id="${x.p.id}" data-i="${x.p.prezzi.indexOf(v)}">Togli il prezzo a mano</button></div>` : ''; })()}`; }).join('') || '<p class="tenue">Ancora nessuna fattura registrata.</p>'}</div>`;
   }
   // rifà i prezzi delle fatture registrate di un fornitore secondo la scelta attuale
   function ricalcolaRaddoppi(fo) {
@@ -4539,6 +4550,12 @@
     p.resa = Math.round(c.resa * 10) / 10;
     p.pesata = { data: M.oggi(), prima: c.prima, pulito: c.pulito };
     M.svuota(); salva(); ridisegnaMantenendo(); avviso(`Resa di ${p.nomeBreve}: ${n2(p.resa, 1)}%`);
+  };
+  AZ['togli-prezzo'] = (el) => {
+    const p = M.prodotto(el.dataset.id), i = +el.dataset.i; if (!p || !p.prezzi || !p.prezzi[i] || p.prezzi[i].fatturaId) return;
+    const e = p.prezzi[i];
+    if (!confirm(`Tolgo il prezzo scritto a mano di ${euro(e.prezzo)} del ${dataIt(e.data)}? ${p.nomeBreve} tornerà al prezzo dell'ultima fattura.`)) return;
+    p.prezzi.splice(i, 1); M.svuota(); salva(); ridisegnaMantenendo(); avviso(`${p.nomeBreve}: ora ${euro(M.prezzo(p))}`);
   };
   AZ['radd-ord'] = (el) => { ui.raddOrd = el.dataset.v; ridisegnaMantenendo(); };
   AZ['toggle-casse'] = (el) => {
@@ -4994,7 +5011,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v153';
+  const VERSIONE_APP = 'repub-v154';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
