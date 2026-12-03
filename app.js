@@ -4515,9 +4515,13 @@
   }
   function listaRaddoppia(fo) {
     const scelti = new Set(fo.raddoppia || []), ord = ui.raddOrd || 'data';
-    const l = prodottiDelFornitore(fo.id).sort((a, b) => ord === 'nome' ? a.p.nomeBreve.localeCompare(b.p.nomeBreve) : (b.data.localeCompare(a.data) || a.p.nomeBreve.localeCompare(b.p.nomeBreve)));
+    // per formato: prima quelli a pezzo, poi casse e confezioni, poi quelli a peso; dentro ogni gruppo dalla A alla Z
+    const gruppo = (p) => { const f = formatoLeggibile(p); return f === 'al pezzo' ? 0 : /^al (kg|litro)$/.test(f) ? 2 : 1; };
+    const l = prodottiDelFornitore(fo.id).sort((a, b) => ord === 'nome' ? a.p.nomeBreve.localeCompare(b.p.nomeBreve)
+      : ord === 'formato' ? (gruppo(a.p) - gruppo(b.p) || a.p.nomeBreve.localeCompare(b.p.nomeBreve))
+      : (b.data.localeCompare(a.data) || a.p.nomeBreve.localeCompare(b.p.nomeBreve)));
     return `<p class="tenue piccolo">Spunta i prodotti che in fattura hanno il prezzo a metà: tutte le loro righe di questo fornitore le conto il doppio, anche nelle fatture già registrate. Gli altri restano come in fattura.</p>
-      <div class="filtri-ric"><div class="segmentato">${[['data', 'Ultima fattura'], ['nome', 'Dalla A alla Z']].map(([k, v]) => `<button class="${ord === k ? 'on' : ''}" data-az="radd-ord" data-v="${k}">${v}</button>`).join('')}</div><span class="tenue piccolo">${scelti.size} di ${l.length} spuntati</span></div>
+      <div class="filtri-ric"><div class="segmentato">${[['data', 'Ultima fattura'], ['nome', 'Dalla A alla Z'], ['formato', 'Pezzo o kg']].map(([k, v]) => `<button class="${ord === k ? 'on' : ''}" data-az="radd-ord" data-v="${k}">${v}</button>`).join('')}</div><span class="tenue piccolo">${scelti.size} di ${l.length} spuntati</span></div>
       <div class="radd-lista">${l.map(x => { const on = scelti.has(x.p.id), pf = x.rg ? (x.rg.totale && x.rg.quantita ? x.rg.totale / x.rg.quantita : x.rg.prezzoUnitario) : null; return `<label class="radd-riga ${on ? 'on' : ''}"><input type="checkbox" data-radd="${fo.id}" data-id="${x.p.id}" ${on ? 'checked' : ''}>
         <span class="radd-nome"><b>${esc(x.p.nomeBreve)}</b><span class="radd-info"><span class="radd-chip">Formato: ${esc(formatoLeggibile(x.p))}</span>${x.rg ? `<span class="radd-chip">In fattura: ${esc(rigaLeggibile(x.rg))}</span>` : ''}</span><small class="tenue">${x.data ? 'ultima fattura ' + dataIt(x.data) : ''}${x.rg ? ' · ' + esc(x.rg.descrizione || '') : ''}</small></span>
         <span class="radd-prezzo">${pf != null ? `<small class="tenue">in fattura ${euro(pf)}</small>` : ''}<b>${euro(M.prezzo(x.p))}</b><small class="tenue">${esc(perQuanto(x.p))}</small></span></label>`; }).join('') || '<p class="tenue">Ancora nessuna fattura registrata.</p>'}</div>`;
@@ -4990,7 +4994,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v152';
+  const VERSIONE_APP = 'repub-v153';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
