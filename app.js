@@ -1539,7 +1539,7 @@
   const daClassificare = (p) => !p.categoria || p.categoria === 'Da classificare' || M.reparto(p) === 'Da classificare';
   function listaFormati() {
     const usati = new Set();
-    S.ricette.forEach(r => (r.righe || []).concat(r.asporto || []).forEach(rg => { const m = /^p:(.+)$/.exec(rg.rif); if (m) usati.add(m[1]); }));
+    S.ricette.forEach(r => (r.righe || []).concat(r.asporto || [], ...(r.varianti || []).map(v => (v.cambi || []).map(c => ({ rif: c.a })).concat(v.aggiunte || []))).forEach(rg => { const m = /^p:(.+)$/.exec(rg.rif || ''); if (m) usati.add(m[1]); }));
     const filtro = fmtFiltro();
     const daForn = (p) => p.fornitoreId === ui.fmtForn || (p.prezzi || []).some(e => e.fornitoreId === ui.fmtForn) || (p.articoli || []).some(e => e.fornitoreId === ui.fmtForn);
     const passa = (p) => filtro === 'tutti' || (filtro === 'ricette' ? usati.has(p.id) : filtro === 'cartoni' ? cartoneSospetto(p) : filtro === 'daclass' ? daClassificare(p) : filtro === 'senzaforn' ? senzaFornitore(p) : filtro === 'piuforn' ? fornitoriDi(p).length > 1 : !p.formatoOk);
@@ -1776,13 +1776,49 @@
     };
   };
 
+  // ----- Versioni di una ricetta: normale, da asporto e varianti (senza glutine…) -----
+  const SENZA_GLUTINE = /glutin|celiac/i;
+  function schedaVersioni(r) {
+    const vv = M.versioni(r), asp = r.asporto || [];
+    const riga = (x) => `<tr class="${x.asporto ? 'v-asporto' : 'v-base'}"><td>${x.asporto ? '<span class="tenue">↳</span> ' : ''}${esc(x.nome)}</td><td class="n">${euro(x.costo)}</td><td class="n">${euro(x.prezzo)}</td><td class="n ${x.sotto ? 'rosso-t' : x.molt ? 'verde-t' : ''}">${x.molt ? '× ' + n2(x.molt) : '—'}</td><td class="n">${euro(x.margine)}</td></tr>`;
+    const avvisi = (r.varianti || []).map(v => {
+      const rv = M.ricettaVariante(r, v), al = M.allergeniRicetta(rv);
+      const glu = SENZA_GLUTINE.test(v.nome || '') && al.includes('Glutine');
+      return `<div class="v-nota"><b>${esc(v.nome || 'Variante')}</b>: ${esc(descriviVariante(v))}${v.supplemento ? ` · supplemento ${euro(Number(v.supplemento))}` : ''}<br><small class="tenue">Allergeni: ${al.length ? esc(al.join(', ')) : 'nessuno'}</small>${glu ? `<p class="msg rosso">Contiene ancora glutine (${esc(fontiAllergeneTesto(rv, 'Glutine'))}): cambia anche questi ingredienti.</p>` : ''}</div>`;
+    }).join('');
+    return `<div class="card larga"><h3>Versioni</h3>
+      <div class="scorre-x"><table class="tab tab-versioni"><tr><th>Versione</th><th class="n">Costo</th><th class="n">Prezzo</th><th class="n">Moltiplicatore</th><th class="n">Margine</th></tr>${vv.map(riga).join('')}</table></div>
+      ${asp.length ? `<p class="tenue piccolo">Da asporto: ${asp.map(a => esc(M.nomeRif(a.rif)) + ' × ' + qta(a.quantita) + ' (' + euro(M.costoRiga(a.rif, a.quantita).costo, 2) + ')').join(', ')}${r.supplementoAsporto ? ` · supplemento sul prezzo ${euro(Number(r.supplementoAsporto))}` : ''}.</p>` : '<p class="tenue piccolo">Da asporto: nessun materiale segnato (scatola, sacchetto, posate…). Aggiungili in Modifica.</p>'}
+      ${avvisi}
+      ${(r.varianti || []).length ? '' : '<p class="tenue piccolo">Nessuna variante. In Modifica puoi aggiungere per esempio la versione senza glutine.</p>'}</div>`;
+  }
+  // l'unità della dose nuova: grammi/ml, oppure «a pezzo» se il prodotto nuovo è comprato a pezzo con il peso
+  function unitaCambio(c, i, j) {
+    if (!c.a) return '';
+    const u = M.unitaRif(c.a), p = c.a.startsWith('p:') ? M.prodotto(c.a.slice(2)) : null;
+    if (!M.contaAPezzo(p)) return `<span class="u">${esc(u)}</span>`;
+    return `<select class="u u-scelta" data-vi="${i}" data-vc="${j}" data-k="misura">${[['', u], ['conf', String(p.confezione || 'pezzo').trim().toLowerCase()]].map(([v, t]) => `<option value="${v}" ${(c.misura || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  }
+  function descriviVariante(v) {
+    const p = [];
+    (v.cambi || []).forEach(c => { if (c.da && c.a) p.push(M.nomeRif(c.da) + ' → ' + M.nomeRif(c.a) + (c.quantita != null && c.quantita !== '' ? ' (' + qta(c.quantita) + ' ' + (c.misura === 'conf' && c.a.startsWith('p:') && M.prodotto(c.a.slice(2)) ? String(M.prodotto(c.a.slice(2)).confezione || 'pezzo').trim().toLowerCase() : M.unitaRif(c.a)) + ')' : '')); });
+    (v.togli || []).forEach(t => p.push('senza ' + M.nomeRif(t)));
+    (v.aggiunte || []).forEach(a => { if (a.rif) p.push('+ ' + M.nomeRif(a.rif) + ' ' + qta(a.quantita) + ' ' + M.unitaRif(a.rif)); });
+    return p.join(', ') || 'nessun cambio';
+  }
+  function fontiAllergeneTesto(r, a) {
+    const l = [];
+    (r.righe || []).forEach(rg => { const o = M.rif(rg.rif); if (!o) return; if (rg.rif.startsWith('p:') ? (o.allergeni || []).includes(a) : M.allergeniRicetta(o).includes(a)) l.push(rg.rif.startsWith('p:') ? o.nomeBreve : o.nome); });
+    if ((r.allergeni || []).includes(a)) l.push('segnato a mano sulla ricetta');
+    return l.join(', ');
+  }
+
   PAGINE.ricetta = function (id) {
     const r = M.ricetta(id);
     if (!r) return { titolo: 'Ricetta', html: '<p>Ricetta non trovata.</p>' };
     const cr = M.costoRicetta(r);
     const semi = r.tipo === 'semilavorato';
     const i = M.indicatori(r);
-    const asp = M.costoAsporto(r);
     const all = M.allergeniRicetta(r);
     const and = M.andamento(r);
     const uso = M.usatoIn('r:' + r.id);
@@ -1807,12 +1843,9 @@
       ${!semi && i.sotto && prezzoConsigliato(r) && i.prezzo && prezzoConsigliato(r) > i.prezzo * 2.5 ? '<p class="msg giallo">Il moltiplicatore è molto basso: prima di cambiare il prezzo controlla che dosi e formati degli ingredienti siano giusti.</p>' : ''}
       ${!semi && i.sotto && prezzoConsigliato(r) && !(i.prezzo && prezzoConsigliato(r) > i.prezzo * 2.5) ? `<p class="msg giallo">Prezzo consigliato: <b>${euro(prezzoConsigliato(r))}</b> per tornare alla soglia × ${n2(i.soglia)} (adesso ${euro(i.prezzo)}). <a href="#/prezzi-consigliati">Tutte le ricette da ritoccare</a></p>` : ''}
       ${cr.mancanti.length ? `<p class="msg rosso">Mancano i prezzi di: ${esc(cr.mancanti.join(', '))}.</p>` : ''}
+      ${!semi && (M.REPARTO_TIPO[r.tipo] === 'cucina' || (r.asporto || []).length || (r.varianti || []).length) ? schedaVersioni(r) : ''}
       <div class="card"><h3>Ingredienti</h3>${r.media ? '<p class="msg grigio">Il cliente ne sceglie uno: il costo è la media di questi.</p>' : ''}<table class="tab"><tr><th>Ingrediente</th><th class="n">Dose</th><th class="n">Costo</th><th class="n">Peso</th></tr>${righe}
         <tr class="totale"><td>Totale</td><td></td><td class="n">${euro(cr.totale, 3)}</td><td></td></tr></table></div>
-      ${asp && (r.asporto || []).length ? `<div class="card"><h3>Da asporto</h3><div class="dati">
-        ${(r.asporto || []).map(a => `<div><span>${esc(M.nomeRif(a.rif))} × ${qta(a.quantita)}</span><b>${euro(M.costoRiga(a.rif, a.quantita).costo, 3)}</b></div>`).join('')}
-        <div><span>Costo da asporto</span><b>${euro(asp.totale)}</b></div>
-        <div><span>Moltiplicatore da asporto</span><b>× ${n2(r.prezzo / asp.totale)}</b></div></div></div>` : ''}
       <div class="card"><h3>Allergeni</h3>${all.length ? `<div class="chips">${all.map(a => `<span class="chip on">${esc(a)}</span>`).join('')}</div>` : '<p class="tenue">Nessun allergene segnato.</p>'}<p class="tenue piccolo">Presi in automatico dalle schede dei prodotti, più quelli che segni tu in «Modifica».</p></div>
       ${!semi && periodi.length ? `<div class="card"><h3>Vendite</h3><table class="tab"><tr><th>Periodo</th><th class="n">Pezzi</th><th class="n">Incasso</th><th class="n">Margine</th></tr>
         ${periodi.map(pp => `<tr><td>${esc(pp)}</td><td class="n">${qta(r.vendite[pp])}</td><td class="n">${euro(r.vendite[pp] * r.prezzo, 0)}</td><td class="n">${euro(i.margine != null ? r.vendite[pp] * i.margine : null, 0)}</td></tr>`).join('')}</table>
@@ -1923,7 +1956,27 @@
         <a class="btn piccolo" href="#/costi-gruppo/${b.tipo}">Cambia i costi del gruppo</a></div>` : ''}
       ${!semi ? `<div class="card form"><h3>Da asporto</h3>
         ${(b.asporto || []).map((a, k) => `<div class="riga-ed"><select data-a="${k}" data-k="rif">${opzioniProdotti(a.rif, p => p.categoria === 'Non alimentare')}</select><input type="text" inputmode="decimal" autocomplete="off" data-a="${k}" data-k="quantita" value="${esc(a.quantita)}"><button class="x" data-az="togli-asporto" data-k="${k}">✕</button></div>`).join('')}
-        <button class="btn piccolo" data-az="aggiungi-asporto">＋ Aggiungi materiale da asporto</button></div>
+        <button class="btn piccolo" data-az="aggiungi-asporto">＋ Aggiungi materiale da asporto</button>
+        <label>Supplemento sul prezzo da asporto (€)<input type="text" inputmode="decimal" autocomplete="off" data-b="supplementoAsporto" value="${esc(b.supplementoAsporto || '')}" placeholder="0"></label>
+        <button class="btn piccolo" data-az="asp-gruppo">Copia l'asporto su tutto il gruppo «${esc(M.TIPI[b.tipo] || '')}»</button></div>
+      <div class="card form larga"><h3>Varianti</h3>
+        <p class="tenue piccolo">La stessa ricetta con qualche ingrediente diverso, per esempio senza glutine: cambi il pane e il resto resta uguale. Ogni variante ha il suo costo, il suo prezzo e il suo moltiplicatore, anche da asporto.</p>
+        ${(b.varianti || []).map((v, i) => `<div class="variante">
+          <div class="riga-ed"><input data-vi="${i}" data-k="nome" value="${esc(v.nome || '')}" placeholder="Nome della variante"><button class="x" data-az="togli-variante" data-i="${i}" title="Togli la variante">✕</button></div>
+          <p class="v-tit">Cambia un ingrediente</p>
+          ${(v.cambi || []).map((c, j) => `<div class="v-cambio"><select data-vi="${i}" data-vc="${j}" data-k="da"><option value="">Quale ingrediente…</option>${(b.righe || []).filter(rg => rg.rif).map(rg => `<option value="${esc(rg.rif)}" ${c.da === rg.rif ? 'selected' : ''}>${esc(M.nomeRif(rg.rif))}</option>`).join('')}</select>
+            <span class="tenue">con</span><select data-vi="${i}" data-vc="${j}" data-k="a">${opzioniRif(c.a, b.id)}</select>
+            <span class="v-dose"><input type="text" inputmode="decimal" autocomplete="off" data-vi="${i}" data-vc="${j}" data-k="quantita" value="${esc(c.quantita == null ? '' : c.quantita)}" placeholder="stessa dose">${unitaCambio(c, i, j)}</span><button class="x" data-az="togli-cambio" data-i="${i}" data-j="${j}">✕</button></div>`).join('')}
+          <button class="btn piccolo" data-az="aggiungi-cambio" data-i="${i}">＋ Cambia un ingrediente</button>
+          ${(b.righe || []).filter(rg => rg.rif).length ? `<p class="v-tit">Togli</p><div class="chips a-capo">${(b.righe || []).filter(rg => rg.rif).map(rg => `<button class="chip ${(v.togli || []).includes(rg.rif) ? 'on' : ''}" data-az="var-togli" data-i="${i}" data-v="${esc(rg.rif)}">${esc(M.nomeRif(rg.rif))}</button>`).join('')}</div>` : ''}
+          <p class="v-tit">Aggiungi</p>
+          ${(v.aggiunte || []).map((a, j) => `<div class="riga-ed"><select data-vi="${i}" data-vg="${j}" data-k="rif">${opzioniRif(a.rif, b.id)}</select><input type="text" inputmode="decimal" autocomplete="off" data-vi="${i}" data-vg="${j}" data-k="quantita" value="${esc(a.quantita == null ? '' : a.quantita)}" placeholder="dose"><button class="x" data-az="togli-aggiunta" data-i="${i}" data-j="${j}">✕</button></div>`).join('')}
+          <button class="btn piccolo" data-az="aggiungi-aggiunta" data-i="${i}">＋ Aggiungi un ingrediente</button>
+          <label>Supplemento sul prezzo (€)<input type="text" inputmode="decimal" autocomplete="off" data-vi="${i}" data-k="supplemento" value="${esc(v.supplemento || '')}" placeholder="0 = stesso prezzo"></label>
+          <button class="btn piccolo" data-az="var-gruppo" data-i="${i}">Copia questa variante su tutto il gruppo «${esc(M.TIPI[b.tipo] || '')}»</button>
+        </div>`).join('')}
+        <div class="bottoni"><button class="btn piccolo" data-az="aggiungi-variante" data-v="Senza glutine">＋ Senza glutine</button><button class="btn piccolo" data-az="aggiungi-variante" data-v="Vegetariana">＋ Vegetariana</button><button class="btn piccolo" data-az="aggiungi-variante" data-v="">＋ Altra variante</button></div>
+      </div>
       ` : ''}
       ${(() => { const daIngr = M.allergeniRicetta(Object.assign({}, b, { allergeni: [] })); return `<div class="card form"><h3>Allergeni</h3>
         <div class="chips a-capo">${M.ALLERGENI.map(a => daIngr.includes(a) ? `<span class="chip on bloccato" title="dagli ingredienti">${esc(a)}</span>` : `<button class="chip ${(b.allergeni || []).includes(a) ? 'on' : ''}" data-az="allergene" data-v="${esc(a)}">${esc(a)}</button>`).join('')}</div>
@@ -2556,7 +2609,9 @@
   function gruppiAllergeni(tutte) {
     const rep = ui.allRep || '*tutto', ex = allEsclusi();
     const l = S.ricette.filter(r => r.tipo !== 'semilavorato' && (rep === '*tutto' || M.REPARTO_TIPO[r.tipo] === rep.slice(1)) && (r.prezzo || (r.righe || []).length))
-      .sort((a, b) => (M.TIPI[a.tipo] || '').localeCompare(M.TIPI[b.tipo] || '') || a.nome.localeCompare(b.nome));
+      .sort((a, b) => (M.TIPI[a.tipo] || '').localeCompare(M.TIPI[b.tipo] || '') || a.nome.localeCompare(b.nome))
+      // ogni variante (es. senza glutine) è una riga sua, subito sotto la ricetta
+      .reduce((acc, r) => acc.concat([r], (r.varianti || []).map(v => M.ricettaVariante(r, v))), []);
     const gruppi = [];
     l.forEach(r => {
       const g = M.TIPI[r.tipo] || '', via = ex.gruppi.includes(g) || ex.ricette.includes(r.id);
@@ -2587,6 +2642,7 @@
         <tbody>${gruppi.map(G => `<tr class="all-gruppo ${G.via ? 'via' : ''}"><td colspan="${colonne}">${scegli ? `<label class="all-spunta"><input type="checkbox" data-all-gruppo="${esc(G.g)}" ${G.via ? '' : 'checked'}> ${esc(G.g)}</label>` : esc(G.g)}</td></tr>` + G.l.map(r => {
           const al = M.allergeniRicetta(r), vuota = !(r.righe || []).length, via = G.via || ex.ricette.includes(r.id);
           const daIngr = ui.allMod ? M.allergeniRicetta(Object.assign({}, r, { allergeni: [] })) : [];
+          if (r.variante) return `<tr class="all-var ${via ? 'via' : ''}"><td class="all-nome">${scegli ? `<label class="all-spunta"><input type="checkbox" data-all-ricetta="${r.id}" ${via ? '' : 'checked'} ${G.via ? 'disabled' : ''}> ${esc(r.nome)}</label>` : esc(r.nome)}</td>${M.ALLERGENI.map(a => `<td class="all-c">${al.includes(a) ? '●' : ''}</td>`).join('')}</tr>`;
           return `<tr class="${via ? 'via' : ''}"><td class="all-nome">${scegli ? `<label class="all-spunta"><input type="checkbox" data-all-ricetta="${r.id}" ${via ? '' : 'checked'} ${G.via ? 'disabled' : ''}> ${esc(r.nome)}</label>` : esc(r.nome)}${vuota ? ' <small class="giallo-t">da completare</small>' : ''}</td>${M.ALLERGENI.map(a => ui.allMod
             ? `<td class="all-c tocca ${!daIngr.includes(a) && al.includes(a) ? 'a-mano' : ''}" data-az="all-cella" data-id="${r.id}" data-v="${esc(a)}" title="${esc(a)}">${al.includes(a) ? '●' : ''}</td>`
             : `<td class="all-c">${al.includes(a) ? '●' : ''}</td>`).join('')}</tr>`; }).join('')).join('')}</tbody></table></div>`
@@ -3282,6 +3338,50 @@
   AZ['togli-riga'] = (el) => { ui.bozza.righe.splice(+el.dataset.k, 1); ridisegnaMantenendo(); };
   AZ['aggiungi-extra'] = () => { (ui.bozza.costiExtra = ui.bozza.costiExtra || []).push({ nome: '', costo: '' }); ridisegnaMantenendo(); };
   AZ['togli-extra'] = (el) => { ui.bozza.costiExtra.splice(+el.dataset.k, 1); ridisegnaMantenendo(); };
+  const varB = (el) => ui.bozza.varianti[+el.dataset.i];
+  AZ['aggiungi-variante'] = (el) => {
+    const b = ui.bozza; b.varianti = b.varianti || [];
+    const v = { id: M.uid('v'), nome: el.dataset.v || '', cambi: [], togli: [], aggiunte: [], supplemento: '' };
+    // senza glutine: propongo già di cambiare il pane, se la ricetta ne ha uno
+    if (/glutin/i.test(v.nome)) { const pane = (b.righe || []).find(rg => rg.rif && /\b(pane|bun|panin|piadin|focacc|pan )/i.test(M.nomeRif(rg.rif))); v.cambi.push({ da: pane ? pane.rif : '', a: '', quantita: '' }); }
+    b.varianti.push(v); ridisegnaMantenendo();
+  };
+  AZ['togli-variante'] = (el) => { if (!confirm('Tolgo la variante «' + (varB(el).nome || 'senza nome') + '»?')) return; ui.bozza.varianti.splice(+el.dataset.i, 1); ridisegnaMantenendo(); };
+  AZ['aggiungi-cambio'] = (el) => { const v = varB(el); (v.cambi = v.cambi || []).push({ da: '', a: '', quantita: '' }); ridisegnaMantenendo(); };
+  AZ['togli-cambio'] = (el) => { varB(el).cambi.splice(+el.dataset.j, 1); ridisegnaMantenendo(); };
+  AZ['aggiungi-aggiunta'] = (el) => { const v = varB(el); (v.aggiunte = v.aggiunte || []).push({ rif: '', quantita: '' }); ridisegnaMantenendo(); };
+  AZ['togli-aggiunta'] = (el) => { varB(el).aggiunte.splice(+el.dataset.j, 1); ridisegnaMantenendo(); };
+  AZ['var-togli'] = (el) => { const v = varB(el); v.togli = v.togli || []; const k = v.togli.indexOf(el.dataset.v); if (k >= 0) v.togli.splice(k, 1); else v.togli.push(el.dataset.v); ridisegnaMantenendo(); };
+  // copia una variante su tutte le ricette dello stesso gruppo che usano gli stessi ingredienti
+  AZ['var-gruppo'] = (el) => {
+    const b = ui.bozza, v = varB(el), nome = String(v.nome || '').trim();
+    if (!nome) { alert('Prima scrivi il nome della variante.'); return; }
+    const cambi = (v.cambi || []).filter(c => c.da && c.a), togli = v.togli || [], agg = (v.aggiunte || []).filter(a => a.rif);
+    if (!cambi.length && !togli.length && !agg.length) { alert('La variante non cambia niente: scegli prima cosa cambiare.'); return; }
+    const altre = S.ricette.filter(r => r.id !== b.id && r.tipo === b.tipo);
+    if (!confirm(`Copio la variante «${nome}» sulle altre ${altre.length} ricette del gruppo «${M.TIPI[b.tipo] || ''}»? Dove c'è già una variante con lo stesso nome la sostituisco. Le ricette che non usano ${cambi.length ? M.nomeRif(cambi[0].da) : 'quegli ingredienti'} le salto.`)) return;
+    let fatte = 0, saltate = 0;
+    altre.forEach(r => {
+      const rifs = new Set((r.righe || []).map(rg => rg.rif));
+      const c2 = cambi.filter(c => rifs.has(c.da)), t2 = togli.filter(x => rifs.has(x));
+      if ((cambi.length || togli.length) && !c2.length && !t2.length) { saltate++; return; }
+      r.varianti = r.varianti || [];
+      const gia = r.varianti.find(x => String(x.nome || '').trim().toLowerCase() === nome.toLowerCase());
+      const nuova = { id: gia ? gia.id : M.uid('v'), nome, cambi: c2.map(c => Object.assign({ da: c.da, a: c.a, quantita: numDa(c.quantita) == null ? null : numDa(c.quantita) }, c.misura === 'conf' && numDa(c.quantita) != null ? { misura: 'conf' } : {})), togli: t2.slice(), aggiunte: agg.map(a => ({ rif: a.rif, quantita: numDa(a.quantita) || 0 })), supplemento: numDa(v.supplemento) || 0 };
+      if (gia) Object.assign(gia, nuova); else r.varianti.push(nuova);
+      fatte++;
+    });
+    M.svuota(); salva();
+    avviso(`Variante «${nome}» copiata su ${fatte} ricette${saltate ? `, ${saltate} saltate perché non usano quegli ingredienti` : ''}. Ricordati di salvare anche questa.`);
+  };
+  AZ['asp-gruppo'] = () => {
+    const b = ui.bozza, mat = (b.asporto || []).filter(a => a.rif);
+    const altre = S.ricette.filter(r => r.id !== b.id && r.tipo === b.tipo);
+    if (!mat.length && !numDa(b.supplementoAsporto)) { alert('Prima aggiungi i materiali da asporto di questa ricetta.'); return; }
+    if (!confirm(`Metto gli stessi materiali da asporto (${mat.map(a => M.nomeRif(a.rif)).join(', ') || 'nessuno'}) e lo stesso supplemento sulle altre ${altre.length} ricette del gruppo «${M.TIPI[b.tipo] || ''}»? Quelli che avevano già vengono sostituiti.`)) return;
+    altre.forEach(r => { r.asporto = mat.map(a => ({ rif: a.rif, quantita: numDa(a.quantita) || 1 })); const sa = numDa(b.supplementoAsporto) || 0; if (sa) r.supplementoAsporto = sa; else delete r.supplementoAsporto; });
+    M.svuota(); salva(); avviso(`Asporto copiato su ${altre.length} ricette. Ricordati di salvare anche questa.`);
+  };
   AZ['aggiungi-asporto'] = () => { (ui.bozza.asporto = ui.bozza.asporto || []).push({ rif: '', quantita: 1 }); ridisegnaMantenendo(); };
   AZ['togli-asporto'] = (el) => { ui.bozza.asporto.splice(+el.dataset.k, 1); ridisegnaMantenendo(); };
   AZ['salva-ricetta'] = () => { const b = salvaBozzaRicetta(); if (b) vai('#/ricetta/' + b.id); };
@@ -3301,6 +3401,16 @@
     b.righe = b.righe.filter(rg => rg.rif).map(rg => { Object.assign(rg, { quantita: numDa(rg.quantita) || 0 }); if (!rg.misura || (rg.misura === 'conf' ? !M.contaAPezzo(M.prodotto(String(rg.rif).slice(2))) : M.unitaRif(rg.rif) !== 'ml')) delete rg.misura; return rg; });
     b.costiExtra = (b.costiExtra || []).filter(e => e.nome || e.costo).map(e => Object.assign(e, { costo: numDa(e.costo) || 0 }));
     b.asporto = (b.asporto || []).filter(a => a.rif).map(a => Object.assign(a, { quantita: numDa(a.quantita) || 1 }));
+    b.supplementoAsporto = numDa(b.supplementoAsporto) || 0; if (!b.supplementoAsporto) delete b.supplementoAsporto;
+    const rifRighe = new Set(b.righe.map(rg => rg.rif));
+    b.varianti = (b.varianti || []).map(v => ({
+      id: v.id || M.uid('v'), nome: String(v.nome || '').trim() || 'Variante',
+      cambi: (v.cambi || []).filter(c => c.da && c.a && c.da !== c.a).map(c => Object.assign({ da: c.da, a: c.a, quantita: numDa(c.quantita) == null ? null : numDa(c.quantita) }, c.misura === 'conf' && numDa(c.quantita) != null ? { misura: 'conf' } : {})),
+      togli: (v.togli || []).filter(x => rifRighe.has(x)),
+      aggiunte: (v.aggiunte || []).filter(a => a.rif).map(a => ({ rif: a.rif, quantita: numDa(a.quantita) || 0 })),
+      supplemento: numDa(v.supplemento) || 0
+    }));
+    if (!b.varianti.length) delete b.varianti;
     b.prezzo = numDa(b.prezzo); b.resa = numDa(b.resa);
     const nuovo = b._per === 'r:nuovo'; delete b._per;
     const daRivedi = b._rivedi; delete b._rivedi; delete b._iniz;
@@ -3309,7 +3419,7 @@
     if (nuovo) S.ricette.push(b); else { const i = S.ricette.findIndex(r => r.id === b.id); if (i >= 0) S.ricette[i] = b; else S.ricette.push(b); }
     // la scelta dell'elenco (Tutte, Bar, un gruppo…) resta quella di prima: tornando indietro ritrovi l'elenco com'era
     if (nuovo && !daRivedi && !tipiScelti(ui.tipoRicette).includes(b.tipo)) ui.tipoRicette = b.tipo;
-    ui.bozza = null; salva(); return b;
+    ui.bozza = null; M.svuota(); salva(); return b;
   }
   // ---------- Importa dalla cassa (Cassa in Cloud) ----------
   // Legge un file Excel (.xlsx) senza librerie esterne oltre a quella per gli zip: restituisce { nomeFoglio: righe[][] }
@@ -3921,7 +4031,7 @@
       costiExtra: costo != null ? [{ nome: 'Costo dal foglio (provvisorio: toglilo quando metti gli ingredienti)', costo }] : [],
       note: 'Ricetta da completare: mancano gli ingredienti. Era tra i prodotti come «' + p.nomeBreve + '» (' + p.confezione + ' da ' + qta(p.contenuto) + ' ' + p.unita + ').' };
     S.ricette.push(r);
-    S.ricette.forEach(x => { (x.righe || []).forEach(rg => { if (rg.rif === 'p:' + p.id) rg.rif = 'r:' + r.id; }); (x.asporto || []).forEach(a => { if (a.rif === 'p:' + p.id) a.rif = 'r:' + r.id; }); });
+    S.ricette.forEach(x => { (x.righe || []).forEach(rg => { if (rg.rif === 'p:' + p.id) rg.rif = 'r:' + r.id; }); (x.asporto || []).forEach(a => { if (a.rif === 'p:' + p.id) a.rif = 'r:' + r.id; }); M.cambiaRifVarianti(x, 'p:' + p.id, 'r:' + r.id); });
     S.prodotti = S.prodotti.filter(x => x !== p);
     M.svuota();
     return r;
@@ -4873,6 +4983,7 @@
       return;
     }
     if (d.cpCerca) { ui.cpCerca = el.value; ui.cpProd = d.cpCerca; const p = M.prodotto(d.cpCerca); const tmp = document.createElement('div'); tmp.innerHTML = collegaARicette(p); $('#cp-lista').innerHTML = tmp.querySelector('#cp-lista').innerHTML; return; }
+    if (d.vi != null && ui.bozza && ui.bozza.varianti) { const v = ui.bozza.varianti[+d.vi]; if (!v) return; if (d.vc != null) v.cambi[+d.vc][d.k] = el.value; else if (d.vg != null) v.aggiunte[+d.vg][d.k] = el.value; else v[d.k] = el.value; return; }
     if (d.r != null && ui.bozza) { ui.bozza.righe[+d.r][d.k] = el.value; aggiornaAnteprima(); return; }
     if (d.ccData) { ui[d.ccData === 'dal' ? 'ccDal' : 'ccAl'] = el.value; return; }
     if (d.e != null && ui.bozza) { ui.bozza.costiExtra[+d.e][d.k] = el.value; aggiornaAnteprima(); return; }
@@ -4963,6 +5074,7 @@
     if (d.r != null && d.k === 'rif' && ui.bozza) { ui.bozza.righe[+d.r].rif = el.value; ridisegnaMantenendo(); return; }
     if (d.r != null && d.k === 'misura' && ui.bozza) { ui.bozza.righe[+d.r].misura = el.value; aggiornaAnteprima(); return; }
     if (d.a != null && d.k === 'rif' && ui.bozza) { ui.bozza.asporto[+d.a].rif = el.value; return; }
+    if (d.vi != null && ui.bozza && ui.bozza.varianti && el.tagName === 'SELECT') { const v = ui.bozza.varianti[+d.vi]; if (!v) return; if (d.vc != null) { v.cambi[+d.vc][d.k] = el.value; if (d.k === 'a') { delete v.cambi[+d.vc].misura; ridisegnaMantenendo(); } } else if (d.vg != null) { v.aggiunte[+d.vg][d.k] = el.value; ridisegnaMantenendo(); } return; }
     if (d.b === 'fornitoreId' && ui.bozza && el.value === '__nuovo') {
       const n = prompt('Nome del fornitore nuovo'); if (!n || !n.trim()) { el.value = ui.bozza.fornitoreId || ''; return; }
       const gia = S.fornitori.find(f => f.nome.trim().toLowerCase() === n.trim().toLowerCase());
@@ -5054,7 +5166,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v158';
+  const VERSIONE_APP = 'repub-v159';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;

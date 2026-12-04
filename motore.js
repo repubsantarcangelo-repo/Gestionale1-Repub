@@ -171,6 +171,61 @@
     return ris;
   };
   M.costo = (r, data) => M.costoRicetta(r, data).totale;
+
+  // ---------- Varianti (senza glutine, vegetariana…) e asporto ----------
+  // una variante è la stessa ricetta con qualche ingrediente cambiato, tolto o aggiunto, più un supplemento sul prezzo
+  M.righeVariante = function (r, v) {
+    let righe = (r.righe || []).map(rg => Object.assign({}, rg));
+    (v.cambi || []).forEach(c => {
+      if (!c.da || !c.a) return;
+      righe.forEach(rg => {
+        if (rg.rif !== c.da) return;
+        rg.rif = c.a;
+        if (c.quantita != null && c.quantita !== '') { rg.quantita = Number(c.quantita) || 0; if (c.misura === 'conf') rg.misura = 'conf'; else delete rg.misura; }
+        else if (rg.misura === 'conf' && !(c.a.startsWith('p:') && M.contaAPezzo(M.prodotto(c.a.slice(2))))) delete rg.misura;
+        else if (rg.misura && rg.misura !== 'conf' && M.unitaRif(c.a) !== 'ml') delete rg.misura;
+      });
+    });
+    if ((v.togli || []).length) righe = righe.filter(rg => !v.togli.includes(rg.rif));
+    (v.aggiunte || []).forEach(a => { if (a.rif) righe.push({ rif: a.rif, quantita: Number(a.quantita) || 0 }); });
+    return righe;
+  };
+  M.ricettaVariante = (r, v) => Object.assign({}, r, { id: r.id + '~' + v.id, nome: r.nome + ' · ' + (v.nome || 'variante'), righe: M.righeVariante(r, v), prezzo: r.prezzo != null ? Math.round((r.prezzo + (Number(v.supplemento) || 0)) * 100) / 100 : null, varianti: [], variante: v.id, base: r.id });
+  M.costoMaterialiAsporto = (r) => (r.asporto || []).reduce((t, a) => t + (M.costoRiga(a.rif, Number(a.quantita) || 0).costo || 0), 0);
+  // tutte le versioni di una ricetta: normale, da asporto, e ogni variante (anche da asporto), con costo, prezzo e moltiplicatore
+  M.versioni = function (r) {
+    const iva = S.impostazioni.ivaVendita || 0, soglia = (S.impostazioni.soglie || {})[r.tipo];
+    const extra = M.costoMaterialiAsporto(r), sa = Number(r.supplementoAsporto) || 0, conAsp = (r.asporto || []).length > 0 || sa !== 0;
+    const voce = (nome, ric, costo, prezzo, extraV) => {
+      const netto = prezzo ? prezzo / (1 + iva / 100) : null, molt = costo && prezzo ? prezzo / costo : null;
+      return Object.assign({ nome, ric, costo, prezzo, molt, netto, margine: netto != null && costo != null ? netto - costo : null, sotto: molt != null && soglia ? molt < soglia : false, soglia }, extraV);
+    };
+    const out = [], c0 = M.costo(r);
+    out.push(voce('Normale', r, c0, r.prezzo, { asporto: false }));
+    out.push(voce('Normale da asporto', r, c0 != null ? c0 + extra : null, r.prezzo != null ? r.prezzo + sa : null, { asporto: true, vuoto: !conAsp }));
+    (r.varianti || []).forEach(v => {
+      const rv = M.ricettaVariante(r, v), c = M.costo(rv);
+      out.push(voce(v.nome || 'Variante', rv, c, rv.prezzo, { asporto: false, v }));
+      out.push(voce((v.nome || 'Variante') + ' da asporto', rv, c != null ? c + extra : null, rv.prezzo != null ? rv.prezzo + sa : null, { asporto: true, v, vuoto: !conAsp }));
+    });
+    return out;
+  };
+  // i riferimenti a prodotti e ricette dentro le varianti, per tenerli giusti quando si uniscono o si cambiano prodotti
+  M.cambiaRifVarianti = function (r, da, a) {
+    (r.varianti || []).forEach(v => {
+      (v.cambi || []).forEach(c => { if (c.da === da) c.da = a; if (c.a === da) c.a = a; });
+      v.togli = (v.togli || []).map(x => x === da ? a : x);
+      (v.aggiunte || []).forEach(x => { if (x.rif === da) x.rif = a; });
+    });
+  };
+  M.togliRifVarianti = function (r, rif) {
+    (r.varianti || []).forEach(v => {
+      v.cambi = (v.cambi || []).filter(c => c.da !== rif && c.a !== rif);
+      v.togli = (v.togli || []).filter(x => x !== rif);
+      v.aggiunte = (v.aggiunte || []).filter(x => x.rif !== rif);
+    });
+  };
+  const usaNelleVarianti = (r, rif) => (r.varianti || []).some(v => (v.cambi || []).some(c => c.a === rif) || (v.aggiunte || []).some(a => a.rif === rif));
   M.costoAsporto = function (r) {
     const base = M.costo(r);
     if (base == null) return null;
@@ -206,7 +261,7 @@
   };
   // Ricette che usano un prodotto o una ricetta (anche indirettamente)
   M.usatoIn = function (rif) {
-    const dirette = S.ricette.filter(r => (r.righe || []).some(rg => rg.rif === rif));
+    const dirette = S.ricette.filter(r => (r.righe || []).some(rg => rg.rif === rif) || usaNelleVarianti(r, rif));
     const tutte = new Set(dirette.map(r => r.id));
     let coda = dirette.slice();
     while (coda.length) {
@@ -700,7 +755,7 @@
       S.ignorati = S.ignorati || [];
       if (!S.ignorati.some(x => x.fornitoreId === f.fornitoreId && x.descrizione === rg.descrizione)) S.ignorati.push({ fornitoreId: f.fornitoreId, codice: rg.codice, descrizione: rg.descrizione });
     }));
-    S.ricette.forEach(r => { r.righe = (r.righe || []).filter(rg => rg.rif !== 'p:' + pId); r.asporto = (r.asporto || []).filter(a => a.rif !== 'p:' + pId); });
+    S.ricette.forEach(r => { r.righe = (r.righe || []).filter(rg => rg.rif !== 'p:' + pId); r.asporto = (r.asporto || []).filter(a => a.rif !== 'p:' + pId); M.togliRifVarianti(r, 'p:' + pId); });
     S.prodotti = S.prodotti.filter(p => p.id !== pId);
     M.svuota();
   };
@@ -738,7 +793,7 @@
     a.giacenza = Math.round(((Number(a.giacenza) || 0) + (Number(da.giacenza) || 0) * k) * 1000) / 1000;
     (da.allergeni || []).forEach(x => { if (!(a.allergeni || []).includes(x)) (a.allergeni = a.allergeni || []).push(x); });
     S.fatture.forEach(f => f.righe.forEach(rg => { if (rg.prodottoId === daId) { rg.prodottoId = aId; rg.confezioniPerUnita = (Number(rg.confezioniPerUnita) || 1) * k; } }));
-    S.ricette.forEach(r => { (r.righe || []).forEach(rg => { if (rg.rif === 'p:' + daId) rg.rif = 'p:' + aId; }); (r.asporto || []).forEach(x => { if (x.rif === 'p:' + daId) x.rif = 'p:' + aId; }); });
+    S.ricette.forEach(r => { (r.righe || []).forEach(rg => { if (rg.rif === 'p:' + daId) rg.rif = 'p:' + aId; }); (r.asporto || []).forEach(x => { if (x.rif === 'p:' + daId) x.rif = 'p:' + aId; }); M.cambiaRifVarianti(r, 'p:' + daId, 'p:' + aId); });
     S.prodotti = S.prodotti.filter(p => p.id !== daId);
     a.uniti = (a.uniti || []).concat(u);
     M.svuota();
@@ -803,7 +858,7 @@
     if (fo.nomeBreve && fo.nomeBreve !== ve.nomeBreve) ve.nomeFoglio = fo.nomeBreve;
     ['categoria', 'reparto', 'resa', 'scortaMinima', 'venditaDiretta', 'note'].forEach(c => { if (fo[c] != null && fo[c] !== '' && !(c === 'resa' && fo[c] === 100)) ve[c] = fo[c]; });
     (fo.allergeni || []).forEach(x => { if (!(ve.allergeni || []).includes(x)) (ve.allergeni = ve.allergeni || []).push(x); });
-    S.ricette.forEach(r => { (r.righe || []).forEach(rg => { if (rg.rif === 'p:' + foglioId) rg.rif = 'p:' + veroId; }); (r.asporto || []).forEach(x => { if (x.rif === 'p:' + foglioId) x.rif = 'p:' + veroId; }); });
+    S.ricette.forEach(r => { (r.righe || []).forEach(rg => { if (rg.rif === 'p:' + foglioId) rg.rif = 'p:' + veroId; }); (r.asporto || []).forEach(x => { if (x.rif === 'p:' + foglioId) x.rif = 'p:' + veroId; }); M.cambiaRifVarianti(r, 'p:' + foglioId, 'p:' + veroId); });
     S.fatture.forEach(f => f.righe.forEach(rg => { if (rg.prodottoId === foglioId) rg.prodottoId = veroId; }));
     (S.eventi || []).forEach(ev => (ev.righe || ev.ricette || []).forEach(x => { if (x && x.prodottoId === foglioId) x.prodottoId = veroId; }));
     ve.daCompletare = false; delete ve.forseDoppioneDi;
