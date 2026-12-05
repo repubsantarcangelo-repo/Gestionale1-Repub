@@ -1792,16 +1792,18 @@
       ${avvisi}
       ${(r.varianti || []).length ? '' : '<p class="tenue piccolo">Nessuna variante. In Modifica puoi aggiungere per esempio la versione senza glutine.</p>'}</div>`;
   }
+  // come chiamare un pezzo di un prodotto comprato a pezzo: «cestino», «cassa», «mazzo»… oppure semplicemente «pezzo»
+  const nomePezzo = (p) => { const c = String((p && p.confezione) || '').trim().toLowerCase(); return !c || /^(confezione|conf|pz|pezzo|pezzi|n|nr|unit[aà]|cartone|ct)\.?$/.test(c) ? 'pezzo' : c; };
   // l'unità della dose nuova: grammi/ml, oppure «a pezzo» se il prodotto nuovo è comprato a pezzo con il peso
   function unitaCambio(c, i, j) {
     if (!c.a) return '';
     const u = M.unitaRif(c.a), p = c.a.startsWith('p:') ? M.prodotto(c.a.slice(2)) : null;
-    if (!M.contaAPezzo(p)) return `<span class="u">${esc(u)}</span>`;
-    return `<select class="u u-scelta" data-vi="${i}" data-vc="${j}" data-k="misura">${[['', u], ['conf', String(p.confezione || 'pezzo').trim().toLowerCase()]].map(([v, t]) => `<option value="${v}" ${(c.misura || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    if (!M.contaAPezzo(p)) return `<span class="u">${esc(u === 'pz' ? 'pezzi' : u === 'g' ? 'grammi' : u)}</span>${p && p.unita === 'pz' ? `<button class="btn-mini" data-az="peso-pezzo" data-id="${p.id}" title="Scrivi quanto pesa un pezzo: poi puoi scegliere pezzi o grammi">g?</button>` : ''}`;
+    return `<select class="u u-scelta" data-vi="${i}" data-vc="${j}" data-k="misura">${[['', u === 'g' ? 'grammi' : u === 'ml' ? 'ml' : u], ['conf', nomePezzo(p) + ' (' + qta(p.contenuto) + ' ' + p.unita + ')']].map(([v, t]) => `<option value="${v}" ${(c.misura || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   }
   function descriviVariante(v) {
     const p = [];
-    (v.cambi || []).forEach(c => { if (c.da && c.a) p.push(M.nomeRif(c.da) + ' → ' + M.nomeRif(c.a) + (c.quantita != null && c.quantita !== '' ? ' (' + qta(c.quantita) + ' ' + (c.misura === 'conf' && c.a.startsWith('p:') && M.prodotto(c.a.slice(2)) ? String(M.prodotto(c.a.slice(2)).confezione || 'pezzo').trim().toLowerCase() : M.unitaRif(c.a)) + ')' : '')); });
+    (v.cambi || []).forEach(c => { if (c.da && c.a) p.push(M.nomeRif(c.da) + ' → ' + M.nomeRif(c.a) + (c.quantita != null && c.quantita !== '' ? ' (' + qta(c.quantita) + ' ' + (c.misura === 'conf' && c.a.startsWith('p:') && M.prodotto(c.a.slice(2)) ? nomePezzo(M.prodotto(c.a.slice(2))) : M.unitaRif(c.a)) + ')' : '')); });
     (v.togli || []).forEach(t => p.push('senza ' + M.nomeRif(t)));
     (v.aggiunte || []).forEach(a => { if (a.rif) p.push('+ ' + M.nomeRif(a.rif) + ' ' + qta(a.quantita) + ' ' + M.unitaRif(a.rif)); });
     return p.join(', ') || 'nessun cambio';
@@ -3339,6 +3341,23 @@
   AZ['aggiungi-extra'] = () => { (ui.bozza.costiExtra = ui.bozza.costiExtra || []).push({ nome: '', costo: '' }); ridisegnaMantenendo(); };
   AZ['togli-extra'] = (el) => { ui.bozza.costiExtra.splice(+el.dataset.k, 1); ridisegnaMantenendo(); };
   const varB = (el) => ui.bozza.varianti[+el.dataset.i];
+  // un prodotto comprato a pezzi diventa «pezzo da N grammi»: così si può usare sia a pezzi sia a grammi
+  AZ['peso-pezzo'] = (el) => {
+    const p = M.prodotto(el.dataset.id); if (!p) return;
+    const w = numDa(prompt(`Quanto pesa un pezzo di «${p.nomeBreve}», in grammi?`) || '');
+    if (!w || w <= 0) return;
+    const prima = { unita: p.unita, contenuto: p.contenuto };
+    p.unita = 'g'; p.contenuto = w; if (!p.confezione) p.confezione = 'pezzo';
+    const n = M.convertiRicettePerFormato(prima, p);
+    // anche nella ricetta che stai modificando: le dosi a pezzi restano a pezzi
+    const b = ui.bozza;
+    if (b) {
+      (b.righe || []).forEach(rg => { if (rg.rif === 'p:' + p.id && !rg.misura) rg.misura = 'conf'; });
+      (b.varianti || []).forEach(v => { (v.cambi || []).forEach(c => { if (c.a === 'p:' + p.id && c.quantita !== '' && c.quantita != null && !c.misura) c.misura = 'conf'; }); (v.aggiunte || []).forEach(a => { if (a.rif === 'p:' + p.id) a.quantita = (numDa(a.quantita) || 0) * w; }); });
+    }
+    M.svuota(); salva(); ridisegnaMantenendo();
+    avviso(`«${p.nomeBreve}» ora è «pezzo da ${qta(w)} g»: puoi usarlo a pezzi o a grammi.${n ? ` Sistemate ${n} righe di ricette.` : ''}`);
+  };
   AZ['aggiungi-variante'] = (el) => {
     const b = ui.bozza; b.varianti = b.varianti || [];
     const v = { id: M.uid('v'), nome: el.dataset.v || '', cambi: [], togli: [], aggiunte: [], supplemento: '' };
@@ -3388,12 +3407,12 @@
   // unità di una riga di ricetta: per i liquidi si può scegliere ml, dash o drop
   function unitaRiga(rg, k) {
     const u = M.unitaRif(rg.rif), p = rg.rif && rg.rif.startsWith('p:') ? M.prodotto(rg.rif.slice(2)) : null;
-    const scelte = [['', u]].concat(u === 'ml' ? [['dash', 'dash'], ['drop', 'drop']] : []).concat(M.contaAPezzo(p) ? [['conf', String(p.confezione || 'pezzo').trim().toLowerCase() + ' (' + qta(p.contenuto) + ' ' + p.unita + ')']] : []);
+    const scelte = [['', u]].concat(u === 'ml' ? [['dash', 'dash'], ['drop', 'drop']] : []).concat(M.contaAPezzo(p) ? [['conf', nomePezzo(p) + ' (' + qta(p.contenuto) + ' ' + p.unita + ')']] : []);
     if (scelte.length === 1) return `<span class="u">${esc(u)}</span>`;
     return `<select class="u u-scelta" data-r="${k}" data-k="misura" aria-label="Misura">${scelte.map(([v, t]) => `<option value="${v}" ${(rg.misura || '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   }
   const misuraTesto = (rg) => {
-    if (rg.misura === 'conf') { const p = M.prodotto(rg.rif.slice(2)); return p ? ` ${esc(String(p.confezione || 'pezzo').trim().toLowerCase())} <small class="tenue">(${qta(M.qtaRiga(rg))} ${esc(p.unita)})</small>` : ''; }
+    if (rg.misura === 'conf') { const p = M.prodotto(rg.rif.slice(2)); return p ? ` ${esc(nomePezzo(p))} <small class="tenue">(${qta(M.qtaRiga(rg))} ${esc(p.unita)})</small>` : ''; }
     return rg.misura && M.MISURE[rg.misura] ? ` ${rg.misura} <small class="tenue">(${String(Math.round(M.qtaRiga(rg) * 100) / 100).replace('.', ',')} ml)</small>` : '';
   };
   function salvaBozzaRicetta() {
@@ -5166,7 +5185,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v159';
+  const VERSIONE_APP = 'repub-v160';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;

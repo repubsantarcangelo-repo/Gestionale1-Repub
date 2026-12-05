@@ -612,8 +612,10 @@ input.cerca { padding-left: 42px; background-image: url("data:image/svg+xml,%3Cs
 .v-nota { padding: 8px 0; border-top: 1px solid var(--linea); font-size: 14px; }
 .variante { border: 1px solid var(--linea); border-radius: 14px; padding: 10px 12px; margin: 10px 0; background: rgba(29, 84, 70, .03); }
 .v-tit { font-size: 13px; font-weight: 700; color: var(--tenue, #7a756b); margin: 10px 0 4px; }
-.v-cambio { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 150px 34px; gap: 6px; align-items: center; margin-bottom: 6px; }
-@media (max-width: 700px) { .v-cambio { grid-template-columns: minmax(0, 1fr) 130px 34px; } .v-cambio > span { display: none; } .v-cambio > select:first-child { grid-column: 1 / -1; } }
+.v-cambio { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 230px 34px; gap: 6px; align-items: center; margin-bottom: 6px; }
+@media (max-width: 700px) { .v-cambio { display: flex; flex-wrap: wrap; } .v-cambio > *:not(.v-dose):not(.x):not(span) { flex: 1 1 100%; min-width: 0; } .v-cambio > .v-dose { flex: 1 1 auto; } .v-cambio > span:not(.v-dose) { display: none; } .v-cambio > select:first-child { grid-column: 1 / -1; } }
 .tab-allergeni tr.all-var td.all-nome { padding-left: 22px; font-style: italic; }
 .v-dose { display: flex; align-items: center; gap: 4px; min-width: 0; } .v-dose input { min-width: 0; flex: 1; } .v-dose .u { flex: none; }
 .tab-versioni tr td.verde-t { color: #1d7a4a; } .tab-versioni tr td.rosso-t { color: #b3261e; }
+.btn-mini { all: unset; cursor: pointer; font-size: 12px; font-weight: 700; padding: 3px 7px; border-radius: 8px; background: rgba(29, 84, 70, .1); color: var(--accento); flex: none; }
+.v-dose input { flex: none !important; width: 72px; } .v-dose select.u { flex: 1; min-width: 0; } .v-dose .u { white-space: nowrap; }

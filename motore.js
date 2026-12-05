@@ -33,6 +33,11 @@
   M.convertiRicettePerFormato = function (prima, dopo) {
     if (!prima || !dopo || prima.unita === dopo.unita) return 0;
     let n = 0; const rif = 'p:' + dopo.id;
+    // dentro le varianti: le dosi a pezzi restano a pezzi
+    S.ricette.forEach(r => (r.varianti || []).forEach(v => {
+      (v.cambi || []).forEach(c => { if (c.a !== rif || c.quantita == null || c.quantita === '') return; if (prima.unita === 'pz' && (dopo.unita === 'g' || dopo.unita === 'ml') && !c.misura) { c.misura = 'conf'; n++; } else if (dopo.unita === 'pz' && c.misura === 'conf') { delete c.misura; n++; } });
+      (v.aggiunte || []).forEach(a => { if (a.rif !== rif) return; if (prima.unita === 'pz' && (dopo.unita === 'g' || dopo.unita === 'ml')) { a.quantita = (Number(a.quantita) || 0) * (Number(dopo.contenuto) || 1); n++; } else if (dopo.unita === 'pz' && (Number(prima.contenuto) || 1) > 1) { a.quantita = Math.round((Number(a.quantita) || 0) / Number(prima.contenuto) * 1000) / 1000; n++; } });
+    }));
     S.ricette.forEach(r => (r.righe || []).forEach(rg => {
       if (rg.rif !== rif) return;
       if (prima.unita === 'pz' && (dopo.unita === 'g' || dopo.unita === 'ml')) { if (!rg.misura) { rg.misura = 'conf'; n++; } }
