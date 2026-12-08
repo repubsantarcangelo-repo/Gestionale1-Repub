@@ -11,6 +11,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const n2 = (n, d) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString('it-IT', { useGrouping: 'always', minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d });
   const euro = (n, d) => (n == null || isNaN(n)) ? '—' : n2(n, d == null ? 2 : Math.min(d, 2)) + ' €';
+  // costo di una preparazione per la sua unità di resa: al pezzo, al kg o al litro
+  const costoPerUnitaResa = (c, r) => r.unita === 'pz' ? euro(c / r.resa) + ' al pezzo' : euro(c / r.resa * 1000) + (r.unita === 'g' ? ' al kg' : ' al litro');
   const perc = (n, d) => (n == null || isNaN(n)) ? '—' : n2(n * 100, d == null ? 1 : d) + '%';
   const qta = (n) => n == null ? '—' : Number(n).toLocaleString('it-IT', { maximumFractionDigits: 3 });
   const dataIt = (d) => d ? d.split('-').reverse().join('/') : '—';
@@ -1747,7 +1749,7 @@
     return l.map(r => {
       if (r.tipo === 'semilavorato') {
         const c = M.costo(r);
-        return `<a class="riga" href="#/ricetta/${r.id}"><span>${esc(r.nome)}<small>resa ${qta(r.resa)} ${esc(r.unita)}</small></span><span class="destra">${euro(c)}<small>${c != null && r.resa ? euro(c / r.resa * 1000) + ' al ' + (r.unita === 'g' ? 'kg' : 'litro') : ''}</small></span></a>`;
+        return `<a class="riga" href="#/ricetta/${r.id}"><span>${esc(r.nome)}<small>resa ${qta(r.resa)} ${esc(r.unita)}</small></span><span class="destra">${euro(c)}<small>${c != null && r.resa ? costoPerUnitaResa(c, r) : ''}</small></span></a>`;
       }
       const i = M.indicatori(r);
       // ricette con solo una parte degli ingredienti: i numeri sono troppo belli, lo dico chiaro
@@ -1835,7 +1837,7 @@
       + (cr.gruppo || []).map(g => `<tr><td>${g.rif ? `<a href="#/prodotto/${g.rif.slice(2)}">${esc(M.nomeRif(g.rif))}</a>` : esc(g.nome || 'costo')}<small class="fonte"><a href="#/costi-gruppo/${r.tipo}">dal gruppo ${esc(M.TIPI[r.tipo] || '')}</a></small></td><td class="n">${g.rif ? qta(g.quantita) + ' ' + esc(M.unitaRif(g.rif)) : ''}</td><td class="n">${g.costo == null ? '<span class="badge giallo">senza prezzo</span>' : euro(g.costo, 3)}</td><td class="n tenue">${perc(g.costo != null && cr.totale ? g.costo / cr.totale : null, 0)}</td></tr>`).join('');
     return {
       titolo: r.nome, indietro: '#/ricette', azione: `<a class="btn-top" href="#/modifica-ricetta/${r.id}">Modifica</a>`, html: `${barraScorri('R', r.id)}
-      ${semi ? `<div class="kpi-griglia">${kpi('Costo della preparazione', euro(cr.totale))}${kpi('Resa', qta(r.resa) + ' ' + esc(r.unita))}${kpi(r.unita === 'g' ? 'Costo al kg' : 'Costo al litro', euro(cr.totale != null && r.resa ? cr.totale / r.resa * 1000 : null))}${kpi('Costo per 10 ' + esc(r.unita), euro(cr.totale != null && r.resa ? cr.totale / r.resa * 10 : null, 3))}</div>` : `
+      ${semi ? `<div class="kpi-griglia">${kpi('Costo della preparazione', euro(cr.totale))}${kpi('Resa', qta(r.resa) + ' ' + esc(r.unita))}${kpi(r.unita === 'pz' ? 'Costo al pezzo' : r.unita === 'g' ? 'Costo al kg' : 'Costo al litro', euro(cr.totale != null && r.resa ? cr.totale / r.resa * (r.unita === 'pz' ? 1 : 1000) : null))}${kpi('Costo per 10 ' + esc(r.unita), euro(cr.totale != null && r.resa ? cr.totale / r.resa * 10 : null, 3))}</div>` : `
       <div class="kpi-griglia">
         ${kpi('Costo', euro(i.costo), 'senza IVA')}
         ${kpi('Prezzo di vendita', euro(i.prezzo), 'senza IVA ' + euro(i.netto))}
@@ -3816,7 +3818,7 @@
         return { rif: 'p:' + p.id, nome: p.nomeBreve, inizia: normCassa(p.nomeBreve).startsWith(t),
           info: [f ? f.nome : '', p.nomeCompleto && normCassa(p.nomeCompleto) !== normCassa(p.nomeBreve) ? p.nomeCompleto : '', `${p.confezione} da ${qta(p.contenuto)} ${p.unita}`, pr != null ? euro(pr) : 'senza prezzo', rf ? n2(rf.valore) + ' ' + rf.etichetta : ''].filter(Boolean).join(' · ') }; });
     const ric = S.ricette.filter(r => r.id !== escludiId && trova(r.nome)).map(r => { const c = M.costo(r);
-      return { rif: 'r:' + r.id, nome: r.nome, inizia: normCassa(r.nome).startsWith(t), info: (r.tipo === 'semilavorato' ? 'preparazione' : M.TIPI_SINGOLARE[r.tipo]) + (c != null && r.resa ? ' · ' + euro(c / r.resa * 1000) + (r.unita === 'g' ? ' al kg' : ' al litro') : c != null ? ' · ' + euro(c) : '') }; });
+      return { rif: 'r:' + r.id, nome: r.nome, inizia: normCassa(r.nome).startsWith(t), info: (r.tipo === 'semilavorato' ? 'preparazione' : M.TIPI_SINGOLARE[r.tipo]) + (c != null && r.resa ? ' · ' + costoPerUnitaResa(c, r) : c != null ? ' · ' + euro(c) : '') }; });
     return prod.concat(ric).sort((a, b) => (b.inizia - a.inizia) || a.nome.localeCompare(b.nome)).slice(0, 12);
   }
   function mostraSuggerimenti(el) {
@@ -5185,7 +5187,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v160';
+  const VERSIONE_APP = 'repub-v161';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
