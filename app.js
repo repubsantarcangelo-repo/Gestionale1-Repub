@@ -2102,6 +2102,7 @@
     ['fornitori', 'Fornitori', 'contatti, spesa, prodotti', 'M2 6h12v10H2zM14 9h4l4 4v3h-8M4 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0'],
     ['magazzino', 'Magazzino', 'inventario ogni sei mesi', 'M3 21V8l9-5 9 5v13M7 21v-8h10v8M7 17h10'],
     ['vendite', 'Vendite', 'pezzi venduti per periodo', 'M4 20V11M10 20V5M16 20v-6M2 20h20'],
+    ['spesa-fornitori', 'Spesa per fornitore', 'in cosa spendi di più, fornitore per fornitore', 'M4 20V10M9 20V4M14 20v-7M19 20v-4M2 20h20'],
     ['costi', 'Costi del locale', 'merce, bollette, servizi, materiali', 'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3zM3 7l12-4v4M16 13.5h2'],
     ['eventi', 'Eventi', 'listini per le serate', 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4'],
     ['aumenti', 'Cosa è aumentato', 'aumenti dei fornitori e quanto pesano', 'M3 17l6-6 4 4 8-8M15 7h6v6'],
@@ -2154,6 +2155,7 @@
       <div class="card form"><h3>Contatti</h3>${campo('Nome', 'nome')}${campo('Partita IVA', 'piva')}${campo('Referente', 'referente')}${campo('Telefono', 'telefono', 'tel')}${campo('Email', 'email', 'email')}${campo('Giorni di consegna', 'giorniConsegna')}
         <label>Note<textarea data-forn="${id}" data-k="note" rows="2">${esc(f.note)}</textarea></label>
         ${f.telefono ? `<div class="bottoni"><a class="btn piccolo" href="tel:${esc(f.telefono)}">Chiama</a><a class="btn piccolo" href="https://wa.me/${esc(f.telefono.replace(/\D/g, '').replace(/^(?!39)/, '39'))}">WhatsApp</a></div>` : ''}</div>
+      <a class="btn largo" href="#/spesa-fornitore/${id}">In cosa spendi di più da ${esc(f.nome)}</a>
       <div class="card"><h3>Spesa per mese</h3>${mk.length ? `<div class="barre">${mk.map(m => `<div class="barra"><div class="b" style="height:${mesi[m] / max * 100}%"></div><span>${m.slice(5)}/${m.slice(2, 4)}</span><small>${n2(mesi[m], 0)}</small></div>`).join('')}</div>` : '<p class="tenue">Compare quando registri le sue fatture.</p>'}</div>
       <div class="card"><h3>Prodotti</h3>${prod.map(p => `<a class="riga" href="#/prodotto/${p.id}"><span>${esc(p.nomeBreve)}</span><span>${euro(M.prezzo(p))}</span></a>`).join('') || '<p class="tenue">Nessuno.</p>'}</div>
       <div class="card"><h3>Fatture</h3>${fatt.map(x => `<a class="riga" href="#/fattura/${x.id}"><span>n. ${esc(x.numero)}<small>${dataIt(x.data)}</small></span><span>${euro(x.totale)}</span></a>`).join('') || '<p class="tenue">Nessuna.</p>'}</div>
@@ -2161,6 +2163,81 @@
         ${(() => { const simili = fornitoriSimili(f); return simili.length ? `<p class="piccolo"><b>Forse è lo stesso di:</b></p>${simili.map(x => `<button class="btn piccolo" data-az="unisci-fornitore" data-id="${id}" data-a="${x.id}">Unisci dentro «${esc(x.nome)}»</button>`).join(' ')}` : ''; })()}
         <label>Oppure cerca il fornitore<div class="scegli-rif"><input class="cerca-rif" data-cerca-forn="${id}" autocomplete="off" placeholder="Scrivi una parte del nome, es. doreca"><div class="sugg" id="sugg-forn"></div></div></label></div>
       <button class="btn pericolo piccolo" data-az="elimina-fornitore" data-id="${id}">Elimina fornitore</button>`
+    };
+  };
+
+  // ----- Spesa per fornitore: dove vanno i soldi, fornitore per fornitore e prodotto per prodotto -----
+  const SF_PERIODI = [['tutto', 'Tutte le fatture'], ['anno', 'Quest\'anno'], ['12mesi', 'Ultimi 12 mesi'], ['3mesi', 'Ultimi 3 mesi'], ['mese', 'Questo mese']];
+  function sfInizio(per) {
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    if (per === 'anno') return d.getFullYear() + '-01-01';
+    if (per === 'mese') return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-01';
+    if (per === '3mesi' || per === '12mesi') { d.setMonth(d.getMonth() - (per === '3mesi' ? 3 : 12)); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+    return '';
+  }
+  // per ogni fornitore: spesa senza IVA e, dentro, spesa e quantità di ogni prodotto (righe delle fatture registrate)
+  function contiSpesa() {
+    const da = sfInizio(ui.sfPer || 'tutto'), forn = {};
+    S.fatture.forEach(f => {
+      if (f.stato !== 'registrata' || !f.fornitoreId || (da && (f.data || '') < da)) return;
+      const fo = M.fornitore(f.fornitoreId); if (!fo || (ui.sfMerce && fo.servizi)) return;
+      const seg = f.tipoDoc === 'TD04' ? -1 : 1;
+      const x = forn[f.fornitoreId] || (forn[f.fornitoreId] = { f: fo, spesa: 0, fatture: 0, voci: {} });
+      x.fatture++;
+      const righe = (f.righe || []).filter(rg => Number(rg.totale));
+      if (!righe.length) { const v = x.voci['fattura'] || (x.voci['fattura'] = { nome: 'Fatture senza righe', spesa: 0, qta: 0, um: 'fatture' }); v.spesa += seg * (Number(f.imponibile) || Number(f.totale) || 0); v.qta += seg; x.spesa += seg * (Number(f.imponibile) || Number(f.totale) || 0); return; }
+      righe.forEach(rg => {
+        const p = rg.prodottoId ? M.prodotto(rg.prodottoId) : null;
+        const descr = String(rg.descrizione || '').replace(/\s*-?\s*contributo conai.*$/i, '').trim();
+        const k = p ? 'p:' + p.id : 'd:' + normCassa(descr);
+        const v = x.voci[k] || (x.voci[k] = p ? { nome: p.nomeBreve || p.nome, pid: p.id, spesa: 0, qta: 0, um: p.confezione || 'confezioni' } : { nome: descr || 'Senza descrizione', spesa: 0, qta: 0, um: String(rg.um || '').toLowerCase() || 'pezzi', libera: true });
+        const tot = seg * Number(rg.totale);
+        v.spesa += tot; x.spesa += tot;
+        v.qta += seg * (Number(rg.quantita) || 0) * (p ? (Number(rg.confezioniPerUnita) || 1) : 1);
+      });
+    });
+    return Object.values(forn).filter(x => Math.abs(x.spesa) > 0.005);
+  }
+  // «pezzo» → «pezzi», «rotolo» → «rotoli»: solo per parole singole, il resto resta com'è
+  const sfPlurale = (u, n) => { u = String(u || '').trim(); if (/^nr\.?$/i.test(u)) u = 'pezzo'; if (Math.abs(n) === 1 || !/^[a-zà-ù]+$/i.test(u) || /^(kg|g|l|lt|ml)$/i.test(u)) return u; return u.replace(/(c|g)a$/i, '$1he').replace(/(c|g)o$/i, '$1hi').replace(/a$/i, 'e').replace(/[oe]$/i, 'i'); };
+  const sfBarra = (q) => `<div class="sf-barra"><i style="width:${Math.max(0, Math.min(100, q * 100)).toFixed(1)}%"></i></div>`;
+  const sfFiltri = (ordini, ord, conMerce) => `<div class="card form sf-filtri">
+    <label class="piccolo">Periodo<select data-sf="sfPer">${SF_PERIODI.map(([k, v]) => `<option value="${k}" ${(ui.sfPer || 'tutto') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="piccolo">Metti in fila<select data-sf="${ordini[0]}">${ordini[1].map(([k, v]) => `<option value="${k}" ${ord === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    ${conMerce ? `<label class="interruttore"><input type="checkbox" data-az="sf-merce" ${ui.sfMerce ? 'checked' : ''}> Togli bollette e servizi</label>` : ''}</div>`;
+
+  PAGINE['spesa-fornitori'] = function () {
+    const lista = contiSpesa(), tot = lista.reduce((s, x) => s + x.spesa, 0), ord = ui.sfOrd || 'spesa';
+    lista.sort((a, b) => ord === 'nome' ? a.f.nome.localeCompare(b.f.nome) : b.spesa - a.spesa);
+    return {
+      titolo: 'Spesa per fornitore', indietro: '#/altro', html: `
+      <div class="kpi-griglia">${kpi('Spesa senza IVA', euro(tot, 0))}${kpi('Fornitori', lista.length)}</div>
+      ${sfFiltri(['sfOrd', [['spesa', 'Spesa, dalla più alta'], ['nome', 'Nome, dalla A alla Z']]], ord, true)}
+      <input class="cerca" type="search" placeholder="Cerca un fornitore" value="${esc(ui.sfCerca || '')}" data-filtro="sf">
+      <div class="card lista" id="lista-sf">${lista.map(x => `<a class="riga sf-riga" data-nome="${esc(normCassa(x.f.nome))}" ${ui.sfCerca && !normCassa(x.f.nome).includes(normCassa(ui.sfCerca)) ? 'hidden' : ''} href="#/spesa-fornitore/${x.f.id}">
+        <span>${esc(x.f.nome)}<small>${x.fatture} ${x.fatture === 1 ? 'fattura' : 'fatture'} · ${Object.keys(x.voci).length} prodotti${x.f.servizi ? ' · servizi' : ''}</small>${sfBarra(tot ? x.spesa / tot : 0)}</span>
+        <span class="destra"><b>${perc(tot ? x.spesa / tot : null)}</b><small>${euro(x.spesa, 0)}</small></span></a>`).join('') || '<p class="tenue">Compare quando registri le fatture.</p>'}</div>
+      <p class="tenue piccolo">Spesa senza IVA, dalle righe delle fatture registrate. Le note di credito vengono tolte.</p>`
+    };
+  };
+
+  PAGINE['spesa-fornitore'] = function (id) {
+    const fo = M.fornitore(id);
+    if (!fo) return { titolo: 'Spesa per fornitore', indietro: '#/spesa-fornitori', html: '<p>Non trovato.</p>' };
+    const x = contiSpesa().find(y => y.f.id === id) || { spesa: 0, fatture: 0, voci: {} };
+    const voci = Object.values(x.voci), ord = ui.sfOrdP || 'spesa';
+    const qtaTot = voci.reduce((s, v) => s + Math.max(0, v.qta), 0);
+    voci.sort((a, b) => ord === 'nome' ? a.nome.localeCompare(b.nome) : ord === 'quantita' ? b.qta - a.qta : b.spesa - a.spesa);
+    return {
+      titolo: fo.nome, indietro: '#/spesa-fornitori', html: `
+      <div class="kpi-griglia">${kpi('Spesa senza IVA', euro(x.spesa, 0))}${kpi('Prodotti', voci.length, x.fatture + (x.fatture === 1 ? ' fattura' : ' fatture'))}</div>
+      ${sfFiltri(['sfOrdP', [['spesa', 'Spesa, dalla più alta'], ['quantita', 'Quantità, dalla più alta'], ['nome', 'Nome, dalla A alla Z']]], ord, false)}
+      <input class="cerca" type="search" placeholder="Cerca un prodotto" value="${esc(ui.sfCercaP || '')}" data-filtro="sfp">
+      <div class="card lista" id="lista-sfp">${voci.map(v => { const tag = v.pid ? 'a' : 'div'; return `<${tag} class="riga sf-riga" data-nome="${esc(normCassa(v.nome))}" ${ui.sfCercaP && !normCassa(v.nome).includes(normCassa(ui.sfCercaP)) ? 'hidden' : ''} ${v.pid ? `href="#/prodotto/${v.pid}"` : ''}>
+        <span>${esc(v.nome)}<small>${qta(Math.round(v.qta * 100) / 100)} ${esc(sfPlurale(v.um, v.qta))} · <b>${perc(qtaTot ? Math.max(0, v.qta) / qtaTot : null)}</b> della quantità</small>${sfBarra(x.spesa ? v.spesa / x.spesa : 0)}</span>
+        <span class="destra"><b>${perc(x.spesa ? v.spesa / x.spesa : null)}</b><small>${euro(v.spesa)}</small></span></${tag}>`; }).join('') || '<p class="tenue">Nessuna fattura registrata in questo periodo.</p>'}</div>
+      <p class="tenue piccolo">A destra: quanto pesa il prodotto sulla spesa da ${esc(fo.nome)}. Sotto il nome: quante confezioni hai preso e quanto pesano sul totale delle confezioni comprate da lui.</p>
+      <a class="btn largo" href="#/fornitore/${id}">Scheda del fornitore</a>`
     };
   };
 
@@ -2720,7 +2797,7 @@
 
   // ---------- Disegno ----------
   const TAB = [['pannello', 'Pannello', 'M3 12l9-8 9 8v8a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z'], ['prodotti', 'Prodotti', 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10'], ['ricette', 'Ricette', 'M6 3h12M8 3v6l-4 12h16L16 9V3'], ['fatture', 'Fatture', 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8'], ['altro', 'Altro', 'M5 12h.01M12 12h.01M19 12h.01']];
-  const SEZIONE = { aumenti: 'altro', 'prezzi-consigliati': 'altro', 'chi-costa-meno': 'altro', allergeni: 'altro', 'copia-sheet': 'altro', cestino: 'altro', mappa: 'pannello', costi: 'altro', ordine: 'altro', 'gruppi-ricette': 'ricette', 'costi-gruppo': 'ricette', foglio: 'prodotti', doppioni: 'prodotti', importa: 'altro', 'controllo-fatture': 'fatture', controllo: 'prodotti', pulizia: 'altro', formati: 'prodotti', prodotto: 'prodotti', 'modifica-prodotto': 'prodotti', ricetta: 'ricette', 'modifica-ricetta': 'ricette', 'rivedi-ricette': 'ricette', fattura: 'fatture' };
+  const SEZIONE = { 'spesa-fornitori': 'altro', 'spesa-fornitore': 'altro', aumenti: 'altro', 'prezzi-consigliati': 'altro', 'chi-costa-meno': 'altro', allergeni: 'altro', 'copia-sheet': 'altro', cestino: 'altro', mappa: 'pannello', costi: 'altro', ordine: 'altro', 'gruppi-ricette': 'ricette', 'costi-gruppo': 'ricette', foglio: 'prodotti', doppioni: 'prodotti', importa: 'altro', 'controllo-fatture': 'fatture', controllo: 'prodotti', pulizia: 'altro', formati: 'prodotti', prodotto: 'prodotti', 'modifica-prodotto': 'prodotti', ricetta: 'ricette', 'modifica-ricetta': 'ricette', 'rivedi-ricette': 'ricette', fattura: 'fatture' };
   function disegna() {
     if (!S) return;
     const [, nome, arg] = (location.hash || '#/pannello').split('/');
@@ -3129,6 +3206,7 @@
   AZ.esempio = (el) => { const x = window.FATTURE_ESEMPIO[+el.dataset.i]; aggiungiFatture(M.leggiFatturaXML(x.xml, x.nome + '.xml')); };
   AZ['vai-nuovi'] = () => { ui.categoria = '__nuovi'; vai('#/prodotti'); };
   AZ.categoria = (el) => { ui.categoria = el.dataset.v; ridisegnaMantenendo(); };
+  AZ['sf-merce'] = () => { ui.sfMerce = !ui.sfMerce; ridisegnaMantenendo(); };
   AZ['prod-filtro'] = (el) => { cambiaReparti(PF(), el); ui.categoria = 'Tutte'; ridisegnaMantenendo(); };
   AZ['prod-vista'] = (el) => { ui.prodVista = el.dataset.v; ridisegnaMantenendo(); };
   AZ['forn-prod'] = (el) => { ui.fornProd = ui.fornProd === el.dataset.v ? '' : el.dataset.v; ridisegnaMantenendo(); };
@@ -4964,6 +5042,7 @@
     if (d.filtro === 'vendFiltro') { ui.vendFiltro = el.value; const f = el.value.toLowerCase(); document.querySelectorAll('.vend-riga').forEach(x => { x.style.display = !f || x.textContent.toLowerCase().includes(f) ? '' : 'none'; }); document.querySelectorAll('.griglia-vend > .card').forEach(c => { c.style.display = [...c.querySelectorAll('.vend-riga')].some(x => x.style.display !== 'none') ? '' : 'none'; }); return; }
     if (d.filtro === 'fatture') { ui.filtroFatt = el.value; const x = $('#lista-fatt'); if (x) x.innerHTML = listaFatture(); return; }
     if (d.filtro === 'ccm') { ui.ccmCerca = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-ccm [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
+    if (d.filtro === 'sf' || d.filtro === 'sfp') { ui[d.filtro === 'sf' ? 'sfCerca' : 'sfCercaP'] = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-' + d.filtro + ' [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'fornitori') { ui.filtroForn = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-forn [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'prodotti') { ui.filtroProdotti = el.value; $('#lista').innerHTML = listaProdotti(); return; }
     if (d.filtro === 'ricette') {
@@ -5119,6 +5198,7 @@
       salva(); ridisegnaMantenendo(); return;
     }
     if (d.ccm) { ui[d.ccm] = el.value; ridisegnaMantenendo(); return; }
+    if (d.sf) { ui[d.sf] = el.value; ridisegnaMantenendo(); return; }
     if (d.scProd != null) { ui.scProd = el.value; ridisegnaMantenendo(); return; }
     if (d.radd) {
       const fo = M.fornitore(d.radd); if (!fo) return;
@@ -5187,7 +5267,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v161';
+  const VERSIONE_APP = 'repub-v162';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
