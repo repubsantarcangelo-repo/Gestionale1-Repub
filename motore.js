@@ -145,6 +145,8 @@
     const perUnita = o.tipo === 'semilavorato' && o.resa ? cr.totale / o.resa : cr.totale;
     return { costo: perUnita * quantita, mancanti: cr.mancanti };
   };
+  // prodotti e preparazioni messi su tutto il gruppo che valgono per questa ricetta (non quelli che ha già tra gli ingredienti)
+  M.costiGruppoDi = (r) => (r && r.tipo !== 'semilavorato' && !r.senzaCostiGruppo && (r.righe || []).length ? ((S.costiGruppo || {})[r.tipo] || []) : []).filter(g => g.rif && !(r.righe || []).some(rg => rg.rif === g.rif));
   M.costoRicetta = function (r, data, pila) {
     const chiave = r.id + '|' + (data || '');
     if (!pila && cache.has(chiave)) return cache.get(chiave);
@@ -260,13 +262,15 @@
       if (rg.rif.startsWith('p:')) (o.allergeni || []).forEach(a => set.add(a));
       else M.allergeniRicetta(o, pila.concat(r.id)).forEach(a => set.add(a));
     });
+    // anche quello che è messo su tutto il gruppo (es. i biscotti con ogni tisana)
+    M.costiGruppoDi(r).forEach(g => { const o = M.rif(g.rif); if (!o) return; if (g.rif.startsWith('p:')) (o.allergeni || []).forEach(x => set.add(x)); else M.allergeniRicetta(o, pila.concat(r.id)).forEach(x => set.add(x)); });
     // allergeni segnati a mano sulla ricetta (es. olio di frittura condiviso, tracce)
     (r.allergeni || []).forEach(a => set.add(a));
     return M.ALLERGENI.filter(a => set.has(a));
   };
   // Ricette che usano un prodotto o una ricetta (anche indirettamente)
   M.usatoIn = function (rif) {
-    const dirette = S.ricette.filter(r => (r.righe || []).some(rg => rg.rif === rif) || usaNelleVarianti(r, rif));
+    const dirette = S.ricette.filter(r => (r.righe || []).some(rg => rg.rif === rif) || usaNelleVarianti(r, rif) || M.costiGruppoDi(r).some(g => g.rif === rif));
     const tutte = new Set(dirette.map(r => r.id));
     let coda = dirette.slice();
     while (coda.length) {

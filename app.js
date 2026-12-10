@@ -1813,6 +1813,7 @@
   function fontiAllergeneTesto(r, a) {
     const l = [];
     (r.righe || []).forEach(rg => { const o = M.rif(rg.rif); if (!o) return; if (rg.rif.startsWith('p:') ? (o.allergeni || []).includes(a) : M.allergeniRicetta(o).includes(a)) l.push(rg.rif.startsWith('p:') ? o.nomeBreve : o.nome); });
+    M.costiGruppoDi(r).forEach(g => { const o = M.rif(g.rif); if (!o) return; if (g.rif.startsWith('p:') ? (o.allergeni || []).includes(a) : M.allergeniRicetta(o).includes(a)) l.push((o.nomeBreve || o.nome) + ' (dal gruppo)'); });
     if ((r.allergeni || []).includes(a)) l.push('segnato a mano sulla ricetta');
     return l.join(', ');
   }
@@ -1834,7 +1835,7 @@
       const fonte = rg.rif.startsWith('p:') ? (o ? fontePrezzo(o) : '') : provvisoriaDaFoglio(o) ? '<small class="fonte giallo-t">preparazione con il costo provvisorio del tuo foglio</small>' : '';
       return `<tr><td><a href="${link}">${esc(M.nomeRif(rg.rif))}</a>${rg.nota ? `<small>${esc(rg.nota)}</small>` : ''}${fonte}</td><td class="n">${qta(rg.quantita)}${rg.misura && (M.MISURE[rg.misura] || rg.misura === 'conf') ? misuraTesto(rg) : ' ' + esc(M.unitaRif(rg.rif))}</td><td class="n">${rg.costo == null ? '<span class="badge rosso">manca</span>' : euro(rg.costo, 3)}</td><td class="n tenue">${perc(quota, 0)}</td></tr>`;
     }).join('') + (r.costiExtra || []).map(e => `<tr><td>${esc(e.nome)}</td><td></td><td class="n">${euro(e.costo, 3)}</td><td class="n tenue">${perc(cr.totale ? e.costo / cr.totale : null, 0)}</td></tr>`).join('')
-      + (cr.gruppo || []).map(g => `<tr><td>${g.rif ? `<a href="#/prodotto/${g.rif.slice(2)}">${esc(M.nomeRif(g.rif))}</a>` : esc(g.nome || 'costo')}<small class="fonte"><a href="#/costi-gruppo/${r.tipo}">dal gruppo ${esc(M.TIPI[r.tipo] || '')}</a></small></td><td class="n">${g.rif ? qta(g.quantita) + ' ' + esc(M.unitaRif(g.rif)) : ''}</td><td class="n">${g.costo == null ? '<span class="badge giallo">senza prezzo</span>' : euro(g.costo, 3)}</td><td class="n tenue">${perc(g.costo != null && cr.totale ? g.costo / cr.totale : null, 0)}</td></tr>`).join('');
+      + (cr.gruppo || []).map(g => `<tr><td>${g.rif ? `<a href="#/${g.rif.startsWith('r:') ? 'ricetta' : 'prodotto'}/${g.rif.slice(2)}">${esc(M.nomeRif(g.rif))}</a>` : esc(g.nome || 'costo')}<small class="fonte"><a href="#/costi-gruppo/${r.tipo}">dal gruppo ${esc(M.TIPI[r.tipo] || '')}</a></small></td><td class="n">${g.rif ? qta(g.quantita) + ' ' + esc(M.unitaRif(g.rif)) : ''}</td><td class="n">${g.costo == null ? '<span class="badge giallo">senza prezzo</span>' : euro(g.costo, 3)}</td><td class="n tenue">${perc(g.costo != null && cr.totale ? g.costo / cr.totale : null, 0)}</td></tr>`).join('');
     return {
       titolo: r.nome, indietro: '#/ricette', azione: `<a class="btn-top" href="#/modifica-ricetta/${r.id}">Modifica</a>`, html: `${barraScorri('R', r.id)}
       ${semi ? `<div class="kpi-griglia">${kpi('Costo della preparazione', euro(cr.totale))}${kpi('Resa', qta(r.resa) + ' ' + esc(r.unita))}${kpi(r.unita === 'pz' ? 'Costo al pezzo' : r.unita === 'g' ? 'Costo al kg' : 'Costo al litro', euro(cr.totale != null && r.resa ? cr.totale / r.resa * (r.unita === 'pz' ? 1 : 1000) : null))}${kpi('Costo per 10 ' + esc(r.unita), euro(cr.totale != null && r.resa ? cr.totale / r.resa * 10 : null, 3))}</div>` : `
@@ -4284,7 +4285,7 @@
   // ---------- Gruppi di ricette: crearli (Amari, Rum…), rinominarli, sceglierne il reparto ----------
   // ---------- Costi su tutto un gruppo di ricette ----------
   const costiDi = (k) => ((S.costiGruppo = S.costiGruppo || {})[k] = S.costiGruppo[k] || []);
-  const descrCostoGruppo = (g) => { if (!g.rif) return esc(g.nome || 'costo'); const p = M.prodotto(g.rif.slice(2)); return esc(p ? p.nomeBreve : 'prodotto eliminato') + ' ' + qta(Number(g.quantita) || 0) + ' ' + esc(p ? p.unita : ''); };
+  const descrCostoGruppo = (g) => { if (!g.rif) return esc(g.nome || 'costo'); const o = M.rif(g.rif); return esc(o ? (o.nomeBreve || o.nome) : 'eliminato') + ' ' + qta(Number(g.quantita) || 0) + ' ' + esc(o ? M.unitaRif(g.rif) : ''); };
   PAGINE['costi-gruppo'] = function (k) {
     if (!M.TIPI[k] || k === 'semilavorato') return { titolo: 'Gruppo', indietro: '#/gruppi-ricette', html: '<p class="tenue centro">Gruppo non trovato.</p>' };
     const l = costiDi(k), n = S.ricette.filter(r => r.tipo === k).length;
@@ -4292,11 +4293,11 @@
     const tot = l.reduce((t, g) => t + (costoDi(g) || 0), 0);
     return { titolo: 'Costi di ' + M.TIPI[k], indietro: '#/gruppi-ricette', html: `
       <div class="card form"><h3>Su tutte le ${n} ricette di «${esc(M.TIPI[k])}»</h3>
-        <p class="tenue piccolo">Si aggiungono al costo di ogni ricetta del gruppo, anche di quelle che creerai dopo. Un prodotto (ghiaccio, cannuccia) segue il prezzo delle fatture; un costo in euro (gas CO2) resta fisso.</p>
+        <p class="tenue piccolo">Si aggiungono al costo di ogni ricetta del gruppo, anche di quelle che creerai dopo. Un prodotto (ghiaccio, cannuccia) segue il prezzo delle fatture, una preparazione (biscotti) segue il costo della sua ricetta e porta con sé i suoi allergeni; un costo in euro (gas CO2) resta fisso.</p>
         ${l.map((g, i) => g.rif
-          ? `<div class="riga-ed"><select data-cg="${i}" data-k="rif">${opzioniProdotti(g.rif)}</select><input type="text" inputmode="decimal" autocomplete="off" data-cg="${i}" data-k="quantita" value="${esc(g.quantita)}" aria-label="Quantità"><span class="tenue piccolo">${esc((M.prodotto(g.rif.slice(2)) || {}).unita || '')} · ${costoDi(g) == null ? 'senza prezzo' : euro(costoDi(g), 3)}</span><button class="x" data-az="cg-togli" data-k="${k}" data-i="${i}" aria-label="Togli">✕</button></div>`
+          ? `<div class="riga-ed"><select data-cg="${i}" data-k="rif">${opzioniRif(g.rif)}</select><input type="text" inputmode="decimal" autocomplete="off" data-cg="${i}" data-k="quantita" value="${esc(g.quantita)}" aria-label="Quantità"><span class="tenue piccolo">${esc(M.rif(g.rif) ? M.unitaRif(g.rif) : '')} · ${costoDi(g) == null ? 'senza prezzo' : euro(costoDi(g), 3)}</span><button class="x" data-az="cg-togli" data-k="${k}" data-i="${i}" aria-label="Togli">✕</button></div>`
           : `<div class="riga-ed"><input data-cg="${i}" data-k="nome" value="${esc(g.nome)}" placeholder="es. gas CO2" aria-label="Nome"><input type="text" inputmode="decimal" autocomplete="off" data-cg="${i}" data-k="costo" value="${esc(g.costo)}" aria-label="Euro"><span class="tenue piccolo">€</span><button class="x" data-az="cg-togli" data-k="${k}" data-i="${i}" aria-label="Togli">✕</button></div>`).join('') || '<p class="tenue piccolo">Ancora nessun costo.</p>'}
-        <div class="bottoni"><button class="btn piccolo" data-az="cg-prodotto" data-k="${k}">＋ Prodotto (es. ghiaccio, cannuccia)</button><button class="btn piccolo" data-az="cg-euro" data-k="${k}">＋ Costo in euro (es. gas CO2)</button></div>
+        <div class="bottoni"><button class="btn piccolo" data-az="cg-prodotto" data-k="${k}">＋ Prodotto o preparazione (es. ghiaccio, biscotti)</button><button class="btn piccolo" data-az="cg-euro" data-k="${k}">＋ Costo in euro (es. gas CO2)</button></div>
         ${l.length ? `<p class="kpi-riga">In più su ogni ricetta: <b>${euro(tot, 3)}</b></p>` : ''}</div>
       <p class="tenue piccolo">Se una ricetta ha già quel prodotto tra gli ingredienti (es. il ghiaccio) non viene contato due volte. Se una ricetta non li deve avere (es. un cocktail senza cannuccia), aprila in modifica e togli la spunta «Aggiungili anche a questa ricetta».</p>` };
   };
@@ -4944,6 +4945,7 @@
       if (rg.rif.startsWith('p:')) { if ((o.allergeni || []).includes(a)) l.push(o.nomeBreve); }
       else { if ((o.allergeni || []).includes(a)) l.push(o.nome + ' (segnato a mano)'); l = l.concat(fontiAllergene(o, a, pila.concat(r.id))); }
     });
+    M.costiGruppoDi(r).forEach(g => { const o = M.rif(g.rif); if (!o) return; const nome = (o.nomeBreve || o.nome) + ' (dal gruppo)'; if (g.rif.startsWith('p:') ? (o.allergeni || []).includes(a) : M.allergeniRicetta(o).includes(a)) l.push(nome); });
     return Array.from(new Set(l));
   }
   AZ['all-cella'] = (el) => {
@@ -5122,7 +5124,7 @@
     { const el = e.target, d = el.dataset || {};
       if (d.senzaCg != null && ui.bozza) { if (el.checked) delete ui.bozza.senzaCostiGruppo; else ui.bozza.senzaCostiGruppo = true; aggiornaAnteprima(); return; }
       if (d.cg != null) { const k = qui().split('/')[2], g = costiDi(k)[+d.cg]; if (!g) return;
-        if (d.k === 'rif') g.rif = el.value; else if (d.k === 'nome') g.nome = el.value.trim(); else g[d.k] = numDa(el.value) || 0;
+        if (d.k === 'rif') { if (!el.value) return; g.rif = el.value; if (el.value.startsWith('r:') && Number(g.quantita) === 180) g.quantita = 1; } else if (d.k === 'nome') g.nome = el.value.trim(); else g[d.k] = numDa(el.value) || 0;
         M.svuota(); salva(); ridisegnaMantenendo(); return; } }
     const el = e.target; const d = el.dataset;
     if (d.ricOrdine != null) { ui.ordineRicette = el.value; ridisegnaMantenendo(); return; }
@@ -5267,7 +5269,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v162';
+  const VERSIONE_APP = 'repub-v163';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
