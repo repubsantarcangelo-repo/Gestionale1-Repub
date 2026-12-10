@@ -154,7 +154,7 @@ input.mini.largo { width: 140px; text-align: left; }
 }
 @media (min-width: 1000px) {
   body { padding-bottom: 0; padding-left: 232px; }
-  #tabbar { top: 0; right: auto; width: 232px; flex-direction: column; align-items: stretch; gap: 2px; padding: calc(18px + env(safe-area-inset-top)) 12px 18px; border-top: 0; border-right: 1px solid var(--linea); background: #fbf9f4; overflow-y: auto; }
+  #tabbar { top: 0; right: auto; width: 232px; flex-direction: column; align-items: stretch; gap: 2px; padding: calc(18px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom)); border-top: 0; border-right: 1px solid var(--linea); background: #fbf9f4; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
   #tabbar .marchio { display: block; font-size: 20px; font-weight: 800; padding: 4px 12px 18px; letter-spacing: -.3px; }
   #tabbar .marchio span { color: var(--accento); }
   #tabbar a { flex: none; flex-direction: row; gap: 12px; padding: 9px 12px; border-radius: 10px; font-size: 15px; color: var(--testo); }

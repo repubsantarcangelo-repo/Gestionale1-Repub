@@ -2817,11 +2817,16 @@
     // sul telefono: barra in basso; su Mac e iPad: colonna a sinistra con tutte le sezioni
     const PAGINA_DI = { fornitore: 'fornitori', evento: 'eventi' };
     const attiva = PAGINA_DI[nome] || nome;
+    // la colonna a sinistra (iPad e Mac) resta dov'era: prima tornava in cima a ogni pagina
+    const tb = $('#tabbar'), tbY = tb.scrollTop;
     $('#tabbar').innerHTML = '<div class="marchio">Gestionale <span>Repub</span></div>' +
       TAB.map(t => `<a href="#/${t[0]}" class="${sez === t[0] ? 'on' : ''} ${t[0] === 'altro' ? 'solo-stretto tab-altro' : ''}"><svg viewBox="0 0 24 24"><path d="${t[2]}"/></svg><span>${t[1]}</span></a>`).join('') +
       '<div class="gruppo solo-largo">Altro</div>' +
       VOCI_ALTRO.map(v => `<a href="#/${v[0]}" class="solo-largo secondaria ${attiva === v[0] ? 'on' : ''}"><svg viewBox="0 0 24 24"><path d="${v[3]}"/></svg><span>${v[1]}</span></a>`).join('') +
       `<div class="solo-largo versione-lato">Versione ${VERSIONE_APP.replace(/^repub-v/, '')}</div>`;
+    tb.scrollTop = tbY;
+    const on = tb.querySelector('a.secondaria.on');
+    if (on && tb.scrollHeight > tb.clientHeight) { const r = on.getBoundingClientRect(), t = tb.getBoundingClientRect(); if (r.top < t.top || r.bottom > t.bottom) on.scrollIntoView({ block: 'nearest' }); }
     $('#contenuto').className = ['pannello', 'prodotto', 'ricetta', 'fattura', 'fornitore', 'evento', 'impostazioni', 'mappa', 'scadenze', 'magazzino', 'modifica-prodotto', 'modifica-ricetta', undefined].includes(nome) && !(nome === 'magazzino' && ui.conta) ? 'colonne' : '';
     document.title = pag.titolo + ' · Gestionale Repub';
   }
@@ -5269,7 +5274,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v163';
+  const VERSIONE_APP = 'repub-v164';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
