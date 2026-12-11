@@ -474,6 +474,9 @@
     return f;
   };
   // cerca il prodotto che il fornitore ha già venduto con quel codice o quella descrizione, e collega la riga
+  const umNorm = (u) => String(u || '').toUpperCase().replace(/[^A-Z]/g, '');
+  // true/false se le due unità della fattura sono uguali o diverse; null se una delle due manca
+  M.umUguale = (a, b) => (!umNorm(a) || !umNorm(b)) ? null : umNorm(a) === umNorm(b);
   M.trovaArticolo = function (rg, fornitoreId) {
     {
       for (const p of S.prodotti) {
@@ -482,7 +485,9 @@
           rg.prodottoId = p.id; rg.automatico = true;
           // un omaggio scritto a bottiglie (BT) accanto a righe a cartoni: niente moltiplicatore
           const umPezzo = /^(BT|PZ|NR|N|BOT|BOTT)$/i.test(rg.um || '');
-          rg.confezioniPerUnita = umPezzo && a.confezioniPerUnita > 1 && rg.totale === 0 ? 1 : (a.confezioniPerUnita || 1);
+          // se il fornitore a volte fattura il cartone (CT) e a volte la busta singola (PZ), il «quante confezioni» vale solo per il cartone
+          const altraUm = a.um && M.umUguale(a.um, rg.um) === false;
+          rg.confezioniPerUnita = (umPezzo && a.confezioniPerUnita > 1 && rg.totale === 0) || altraUm ? 1 : (a.confezioniPerUnita || 1);
           return p;
         }
       }
@@ -656,7 +661,7 @@
     const p = M.prodotto(pId); const f0 = S.fatture.find(x => x.id === fatturaId); if (!p || !f0) return;
     const r0 = f0.righe.find(rg => rg.prodottoId === pId && !rg.ignora); if (!r0) return;
     const vecchio = Number(r0.confezioniPerUnita) || 1; if (vecchio === nuovo) return;
-    const stessa = (rg) => rg.prodottoId === pId && ((r0.codice && rg.codice === r0.codice) || norm(rg.descrizione) === norm(r0.descrizione));
+    const stessa = (rg) => rg.prodottoId === pId && ((r0.codice && rg.codice === r0.codice) || norm(rg.descrizione) === norm(r0.descrizione)) && M.umUguale(rg.um, r0.um) !== false;
     const k = nuovo / vecchio;
     S.fatture.forEach(f => {
       if (f.fornitoreId !== f0.fornitoreId) return;
@@ -664,7 +669,12 @@
       f.righe.forEach(rg => { if (stessa(rg)) { const pr = Number(rg.confezioniPerUnita) || 1; if (f.stato === 'registrata' && f.magazzino !== false) p.giacenza = Math.round(((Number(p.giacenza) || 0) + (f.tipoDoc === 'TD04' ? -1 : 1) * rg.quantita * pr * (k - 1)) * 1000) / 1000; rg.confezioniPerUnita = pr * k; toccata = true; } });
       if (toccata) (p.prezzi || []).forEach(x => { if (x.fatturaId === f.id) { x.prezzo = x.prezzo / k; if (x.listino) x.listino = x.listino / k; if (x.confezioni) x.confezioni = x.confezioni * k; } });
     });
-    (p.articoli || []).forEach(a => { if (a.fornitoreId === f0.fornitoreId && ((r0.codice && a.codice === r0.codice) || norm(a.descrizione) === norm(r0.descrizione))) a.confezioniPerUnita = nuovo; });
+    (p.articoli || []).forEach(a => {
+      if (a.fornitoreId !== f0.fornitoreId || !((r0.codice && a.codice === r0.codice) || norm(a.descrizione) === norm(r0.descrizione))) return;
+      // il numero dell'articolo segue l'unità con cui è stato impostato: cambiare una busta singola non tocca il cartone
+      if (a.um && M.umUguale(a.um, r0.um) === false) return;
+      a.confezioniPerUnita = nuovo; if (nuovo > 1 && r0.um) a.um = r0.um;
+    });
   };
   M.creaProdottiDaFattura = function (f) {
     if (f.stato === 'registrata') return [];
@@ -926,7 +936,7 @@
       const p = M.prodotto(rg.prodottoId); if (!p || rg.totale === 0) return;
       p.articoli = p.articoli || [];
       const ex = p.articoli.find(a => a.fornitoreId === f.fornitoreId && ((rg.codice && a.codice === rg.codice) || norm(a.descrizione) === norm(rg.descrizione)));
-      if (ex) { ex.confezioniPerUnita = Number(rg.confezioniPerUnita) || 1; if (!ex.codice) ex.codice = rg.codice; }
+      if (ex) { if (!(ex.um && M.umUguale(ex.um, rg.um) === false)) { ex.confezioniPerUnita = Number(rg.confezioniPerUnita) || 1; if (ex.confezioniPerUnita > 1 && rg.um) ex.um = rg.um; } if (!ex.codice) ex.codice = rg.codice; }
       else p.articoli.push({ fornitoreId: f.fornitoreId, codice: rg.codice, descrizione: rg.descrizione, confezioniPerUnita: Number(rg.confezioniPerUnita) || 1 });
     });
     M.svuota();

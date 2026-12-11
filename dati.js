@@ -4,7 +4,7 @@ window.DATI_INIZIALI = {
   versione: 1,
   versioneRicette: 2,
   // i lavori fatti una volta sola sui dati vecchi: per un database nuovo non servono
-  migrazioneServizi: true, puliziaFatta: true, magazzinoSoloInventario: true, correzioneOmaggi: true, correzioneVino: true, scortePulite: true, ivaFoglioTolta: true, nomiDaFattura: true, casseFrutteria: true, gruppiLisci: true, gruppiLisci2: true, riordino1: true, riordino2: true, riordino3: true, ginTonic1: true, listinoZonz1: true, soglieRicerca1: true, listinoZonz2: true, dopoVenduto1: true, dopoVenduto2: true,
+  migrazioneServizi: true, puliziaFatta: true, magazzinoSoloInventario: true, correzioneOmaggi: true, correzioneVino: true, scortePulite: true, ivaFoglioTolta: true, nomiDaFattura: true, casseFrutteria: true, gruppiLisci: true, gruppiLisci2: true, riordino1: true, riordino2: true, riordino3: true, ginTonic1: true, listinoZonz1: true, soglieRicerca1: true, listinoZonz2: true, dopoVenduto1: true, dopoVenduto2: true, puliziaArrotondati1: true, sistemaConfezioni1: true,
   impostazioni: {
     ivaVendita: 10,
     soglie: { drink: 4, premium: 3.5, panino: 3.5, fritto: 3.5, combo: 3.5, dolce: 3.5 },

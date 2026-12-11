@@ -147,6 +147,49 @@
       });
       S.puliziaArrotondati1 = true; M.svuota();
     }
+    // una volta (11 dicembre): sistemazioni trovate nel controllo dei formati
+    if (!S.sistemaConfezioni1) {
+      const norm = (x) => String(x || '').trim().toLowerCase();
+      const umN = (u) => String(u || '').toUpperCase().replace(/[^A-Z]/g, '');
+      const SCATOLA = /^(CT|CRT|CAR|CARTONE|KAR|CS|CF|CONF|COLLO|COLLI)$/;
+      // 1) stesso articolo fatturato a volte a cartoni (CT) e a volte a buste singole (PZ): il numero vale solo per il cartone
+      S.prodotti.forEach(p => (p.articoli || []).forEach(a => {
+        if (!(a.confezioniPerUnita > 1) || a.um) return;
+        const stessa = (f, rg) => f.fornitoreId === a.fornitoreId && rg.prodottoId === p.id && ((a.codice && rg.codice === a.codice) || norm(rg.descrizione) === norm(a.descrizione));
+        const righe = []; S.fatture.forEach(f => (f.righe || []).forEach(rg => { if (stessa(f, rg)) righe.push([f, rg]); }));
+        const scat = righe.filter(([, rg]) => SCATOLA.test(umN(rg.um))), altre = righe.filter(([, rg]) => umN(rg.um) && !SCATOLA.test(umN(rg.um)));
+        if (!scat.length || !altre.length) return;
+        a.um = scat[scat.length - 1][1].um;
+        const toccate = new Set();
+        altre.forEach(([f, rg]) => {
+          const vecchio = Number(rg.confezioniPerUnita) || 1; if (vecchio === 1) return;
+          if (f.stato === 'registrata' && f.magazzino !== false) p.giacenza = Math.round(((Number(p.giacenza) || 0) + (f.tipoDoc === 'TD04' ? -1 : 1) * rg.quantita * (1 - vecchio)) * 1000) / 1000;
+          rg.confezioniPerUnita = 1; toccate.add(f);
+        });
+        // i prezzi di quelle fatture rifatti con le confezioni giuste
+        toccate.forEach(f => {
+          let conf = 0, spesa = 0;
+          f.righe.forEach(rg => { if (rg.prodottoId === p.id && !rg.ignora && rg.totale > 0) { conf += rg.quantita * (Number(rg.confezioniPerUnita) || 1); spesa += rg.totale; } });
+          (p.prezzi || []).forEach(x => { if (x.fatturaId === f.id && conf > 0) { const k = (spesa / conf) / x.prezzo; x.prezzo = spesa / conf; if (x.listino) x.listino = x.listino * k; x.confezioni = conf; } });
+        });
+      }));
+      // 2) articoli con il numero sbagliato (Red bull «Lattina x 24», Coca zero sfusa da Doreca, digestive Marr)
+      const correggi = (nome, forn, codice, giusto) => {
+        const p = S.prodotti.find(x => x.nomeBreve === nome); if (!p) return;
+        const a = (p.articoli || []).find(x => x.fornitoreId === forn && String(x.codice) === codice); if (!a || a.confezioniPerUnita === giusto) return;
+        const f = S.fatture.slice().reverse().find(f => f.fornitoreId === forn && (f.righe || []).some(rg => rg.prodottoId === p.id && rg.codice === codice));
+        if (f) M.cambiaPezziPerRiga(p.id, f.id, giusto); else a.confezioniPerUnita = giusto;
+      };
+      correggi('Red bull lattina', 'f_zonzini', 'RED  BULL Lattina x 24', 24);
+      correggi('Coca zero lattina 33', 'f_mwkoh4adwmhw', '000453334', 1);
+      correggi("Bisc.mcvitie's digestives", 'f_marr', '047643', 1);
+      // 3) gluten free bun: cartone da 12 panini (era segnato «1 grammo»); gold chicken: i 38 pezzi sono una busta
+      const gf = S.prodotti.find(x => x.nomeBreve === 'Gluten free bun');
+      if (gf && gf.unita === 'g' && Number(gf.contenuto) === 1) { gf.unita = 'pz'; gf.contenuto = 12; gf.confezione = 'cartone'; gf.formatoOk = true; }
+      const gc = S.prodotti.find(x => x.nomeBreve === 'Gold chicken fillet');
+      if (gc && /^cartone$/i.test(gc.confezione || '') && (gc.articoli || []).some(a => a.confezioniPerUnita > 1)) gc.confezione = 'busta';
+      S.sistemaConfezioni1 = true; M.svuota();
+    }
     // una volta: i prodotti da raddoppiare si scelgono a mano; parto da quelli che oggi hanno righe «CASSA»
     S.fornitori.forEach(fo => {
       if (fo.casseAMeta && !Array.isArray(fo.raddoppia)) {
@@ -5274,7 +5317,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v164';
+  const VERSIONE_APP = 'repub-v165';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
