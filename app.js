@@ -2665,9 +2665,18 @@
   }
   PAGINE.aumenti = function () {
     const g = ui.aumGiorni || '90', A = aumentiTra(+g);
-    const su = A.lista.filter(x => x.v > 0).sort((a, b) => b.annuo - a.annuo || b.v - a.v), giu = A.lista.filter(x => x.v < 0).sort((a, b) => a.annuo - b.annuo || a.v - b.v);
+    // filtri: reparto, fornitore, categoria, quanto è cambiato, solo quelli nelle ricette, cosa mostrare, ordine e ricerca
+    const rep = ui.aumRep || '', fo = ui.aumForn || '', cat = ui.aumCat || '', minV = Number(ui.aumMin || 0), soloRic = !!ui.aumRic, mostra = ui.aumMostra || '', ord = ui.aumOrd || 'impatto';
+    const tutti = A.lista;
+    const lista = tutti.filter(x => (!rep || M.reparto(x.p) === rep) && (!fo || x.forn === fo) && (!cat || (x.p.categoria || 'Senza categoria') === cat) && Math.abs(x.v) >= minV && (!soloRic || x.ricette.length));
+    const ORD = { impatto: (a, b) => Math.abs(b.annuo) - Math.abs(a.annuo) || Math.abs(b.v) - Math.abs(a.v), perc: (a, b) => Math.abs(b.v) - Math.abs(a.v), euro: (a, b) => Math.abs(b.ora - b.prima) - Math.abs(a.ora - a.prima), recenti: (a, b) => b.data.localeCompare(a.data), nome: (a, b) => a.p.nomeBreve.localeCompare(b.p.nomeBreve), fornitore: (a, b) => a.forn.localeCompare(b.forn) || a.p.nomeBreve.localeCompare(b.p.nomeBreve) };
+    const su = mostra === 'giu' ? [] : lista.filter(x => x.v > 0).sort(ORD[ord] || ORD.impatto), giu = mostra === 'su' ? [] : lista.filter(x => x.v < 0).sort(ORD[ord] || ORD.impatto);
+    const fornitori = [...new Set(tutti.map(x => x.forn).filter(Boolean))].sort((a, b) => a.localeCompare(b)), categorie = [...new Set(tutti.map(x => x.p.categoria || 'Senza categoria'))].sort((a, b) => a.localeCompare(b));
+    const opz = (l, v) => l.map(([k, t]) => `<option value="${esc(k)}" ${v === k ? 'selected' : ''}>${esc(t)}</option>`).join('');
+    const attivi = [rep, fo, cat, minV, soloRic, mostra].filter(Boolean).length;
+    const cerca = normCassa(ui.aumCerca || '');
     const tot = su.reduce((t, x) => t + x.annuo, 0), risp = giu.reduce((t, x) => t + x.annuo, 0);
-    const riga = (x) => `<details class="aum-riga"><summary><span class="aum-nome"><b>${esc(x.p.nomeBreve)}</b><small class="tenue">${esc(x.forn)} · ${x.data ? dataIt(x.data) : ''}</small></span>
+    const riga = (x) => `<details class="aum-riga" data-nome="${esc(normCassa(x.p.nomeBreve + ' ' + x.forn))}" ${cerca && !normCassa(x.p.nomeBreve + ' ' + x.forn).includes(cerca) ? 'hidden' : ''}><summary><span class="aum-nome"><b>${esc(x.p.nomeBreve)}</b><small class="tenue">${esc(x.forn)} · ${x.data ? dataIt(x.data) : ''}</small></span>
         <span class="aum-num"><span>${euro(x.prima)} → <b>${euro(x.ora)}</b></span><span class="badge ${x.v > 0 ? 'rosso' : 'verde'}">${x.v > 0 ? '+' : ''}${n2(x.v, 1)}%</span>${A.per && x.ricette.length ? `<small class="${x.v > 0 ? 'rosso-t' : 'verde-t'}">${x.annuo > 0 ? '+' : ''}${euro(x.annuo, 0)} l'anno</small>` : ''}</span></summary>
         <div class="aum-dett">${x.ricette.length ? `<table class="tab"><tr><th>Ricetta</th><th class="n">Costo in più a pezzo</th>${A.per ? '<th class="n">Venduti l\'anno</th><th class="n">In un anno</th>' : ''}<th class="n">Molt. adesso</th></tr>${x.ricette.map(y => `<tr><td><a href="#/ricetta/${y.r.id}">${esc(y.r.nome)}</a></td><td class="n">${euro(y.d, 3)}</td>${A.per ? `<td class="n">${qta(Math.round(y.va))}</td><td class="n">${euro(y.d * y.va, 0)}</td>` : ''}<td class="n">${y.i.molt != null ? `<span class="badge ${y.i.sotto ? 'rosso' : 'verde'}">× ${n2(y.i.molt)}</span>` : '—'}</td></tr>`).join('')}</table>` : '<p class="tenue piccolo">Non è usato in nessuna ricetta.</p>'}
         <a class="btn piccolo" href="#/prodotto/${x.p.id}">Apri il prodotto</a></div></details>`;
@@ -2675,9 +2684,22 @@
       titolo: 'Cosa è aumentato', indietro: '#/altro', html: `
       <div class="segmentato">${PERIODI_AUMENTI.map(([k, v]) => `<button class="${g === k ? 'on' : ''}" data-az="aum-per" data-v="${k}">${v}</button>`).join('')}</div>
       <p class="tenue piccolo">Prezzo di oggi confrontato con quello del ${dataIt(A.da)}, per i prodotti cambiati di almeno il ${n2(Number(S.impostazioni.sogliaAumento) || 3, 0)}% (lo cambi in Impostazioni).${A.per ? ' Quanto pesa in un anno lo calcolo da quanto vendi (' + esc(A.per) + ').' : ' Carica le vendite della cassa per vedere quanto pesa in un anno.'} Tocca un prodotto per vedere le ricette toccate.</p>
+      <div class="segmentato">${[['', 'Tutto'], ['Bar', 'Bar'], ['Cucina', 'Cucina']].map(([k, v]) => `<button class="${rep === k ? 'on' : ''}" data-az="aum-rep" data-v="${k}">${v}</button>`).join('')}</div>
+      <details class="card filtri-aum" ${ui.aumFiltriAperti ? 'open' : ''}><summary data-az="aum-filtri"><b>Filtri</b>${attivi ? ` <span class="badge">${attivi} attivi</span>` : ''}</summary>
+        <div class="form sf-filtri">
+          <label class="piccolo">Fornitore<select data-aum="aumForn">${opz([['', 'Tutti']].concat(fornitori.map(f => [f, f])), fo)}</select></label>
+          <label class="piccolo">Categoria<select data-aum="aumCat">${opz([['', 'Tutte']].concat(categorie.map(c => [c, c])), cat)}</select></label>
+          <label class="piccolo">Mostra<select data-aum="aumMostra">${opz([['', 'Aumentati e calati'], ['su', 'Solo aumentati'], ['giu', 'Solo calati']], mostra)}</select></label>
+          <label class="piccolo">Cambiati di almeno<select data-aum="aumMin">${opz([['', 'Qualsiasi'], ['5', '5%'], ['10', '10%'], ['20', '20%'], ['50', '50%']], ui.aumMin || '')}</select></label>
+          <label class="piccolo">Metti in fila<select data-aum="aumOrd">${opz([['impatto', 'Quanto pesa in un anno'], ['perc', 'Percentuale, la più alta'], ['euro', 'Euro di differenza'], ['recenti', 'I più recenti'], ['nome', 'Nome, dalla A alla Z'], ['fornitore', 'Fornitore']], ord)}</select></label>
+          <label class="interruttore"><input type="checkbox" data-az="aum-ric" ${soloRic ? 'checked' : ''}> Solo quelli usati nelle ricette</label>
+        </div>
+        ${attivi ? '<button class="btn piccolo" data-az="aum-azzera">Togli tutti i filtri</button>' : ''}
+      </details>
+      <input class="cerca" type="search" placeholder="Cerca un prodotto o un fornitore" value="${esc(ui.aumCerca || '')}" data-filtro="aum">
       <div class="kpi-griglia">${kpi('Aumentati', String(su.length), A.per ? '+' + euro(tot, 0) + ' l\'anno' : '', su.length ? 'rosso' : '')}${kpi('Calati', String(giu.length), A.per && giu.length ? euro(risp, 0) + ' l\'anno' : '', giu.length ? 'verde' : '')}</div>
-      <div class="card larga"><h3>Aumentati</h3>${su.length ? su.map(riga).join('') : '<p class="tenue">Nessun aumento in questo periodo.</p>'}</div>
-      ${giu.length ? `<div class="card larga"><h3>Calati</h3>${giu.map(riga).join('')}</div>` : ''}`
+      ${mostra === 'giu' ? '' : `<div class="card larga" id="lista-aum-su"><h3>Aumentati</h3>${su.length ? su.map(riga).join('') : `<p class="tenue">${attivi ? 'Nessun aumento con questi filtri.' : 'Nessun aumento in questo periodo.'}</p>`}</div>`}
+      ${giu.length ? `<div class="card larga" id="lista-aum-giu"><h3>Calati</h3>${giu.map(riga).join('')}</div>` : ''}`
     };
   };
 
@@ -4853,6 +4875,10 @@
     if (!confirm(`Tolgo il prezzo scritto a mano di ${euro(e.prezzo)} del ${dataIt(e.data)}? ${p.nomeBreve} tornerà al prezzo dell'ultima fattura.`)) return;
     p.prezzi.splice(i, 1); M.svuota(); salva(); ridisegnaMantenendo(); avviso(`${p.nomeBreve}: ora ${euro(M.prezzo(p))}`);
   };
+  AZ['aum-rep'] = (el) => { ui.aumRep = el.dataset.v; ridisegnaMantenendo(); };
+  AZ['aum-ric'] = () => { ui.aumRic = !ui.aumRic; ridisegnaMantenendo(); };
+  AZ['aum-filtri'] = () => { ui.aumFiltriAperti = !ui.aumFiltriAperti; const d = document.querySelector('.filtri-aum'); if (d) d.open = ui.aumFiltriAperti; };
+  AZ['aum-azzera'] = () => { ['aumRep', 'aumForn', 'aumCat', 'aumMin', 'aumRic', 'aumMostra', 'aumCerca'].forEach(k => delete ui[k]); ridisegnaMantenendo(); };
   AZ['ccm-rep'] = (el) => { ui.ccmRep = el.dataset.v; ridisegnaMantenendo(); };
   AZ['radd-ord'] = (el) => { ui.raddOrd = el.dataset.v; ridisegnaMantenendo(); };
   AZ['toggle-casse'] = (el) => {
@@ -5092,6 +5118,7 @@
     if (d.filtro === 'vendFiltro') { ui.vendFiltro = el.value; const f = el.value.toLowerCase(); document.querySelectorAll('.vend-riga').forEach(x => { x.style.display = !f || x.textContent.toLowerCase().includes(f) ? '' : 'none'; }); document.querySelectorAll('.griglia-vend > .card').forEach(c => { c.style.display = [...c.querySelectorAll('.vend-riga')].some(x => x.style.display !== 'none') ? '' : 'none'; }); return; }
     if (d.filtro === 'fatture') { ui.filtroFatt = el.value; const x = $('#lista-fatt'); if (x) x.innerHTML = listaFatture(); return; }
     if (d.filtro === 'ccm') { ui.ccmCerca = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-ccm [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
+    if (d.filtro === 'aum') { ui.aumCerca = el.value; const t = normCassa(el.value); document.querySelectorAll('.aum-riga[data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'sf' || d.filtro === 'sfp') { ui[d.filtro === 'sf' ? 'sfCerca' : 'sfCercaP'] = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-' + d.filtro + ' [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'fornitori') { ui.filtroForn = el.value; const t = normCassa(el.value); document.querySelectorAll('#lista-forn [data-nome]').forEach(x => { x.hidden = t && !x.dataset.nome.includes(t); }); return; }
     if (d.filtro === 'prodotti') { ui.filtroProdotti = el.value; $('#lista').innerHTML = listaProdotti(); return; }
@@ -5249,6 +5276,7 @@
     }
     if (d.ccm) { ui[d.ccm] = el.value; ridisegnaMantenendo(); return; }
     if (d.sf) { ui[d.sf] = el.value; ridisegnaMantenendo(); return; }
+    if (d.aum) { ui[d.aum] = el.value; ridisegnaMantenendo(); return; }
     if (d.scProd != null) { ui.scProd = el.value; ridisegnaMantenendo(); return; }
     if (d.radd) {
       const fo = M.fornitore(d.radd); if (!fo) return;
@@ -5317,7 +5345,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v165';
+  const VERSIONE_APP = 'repub-v166';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
