@@ -1768,6 +1768,17 @@
     if (per) return Number((r.vendite || {})[per]) || 0;
     return senzaDoppi(S.periodiVendita.slice()).reduce((t, pp) => t + (Number((r.vendite || {})[pp]) || 0), 0);
   }
+  // riga dell'elenco con matita (modifica subito) e cestino (chiede conferma dentro la riga)
+  function rigaRapida(r, dentro) {
+    if (ui.rapCanc === r.id) {
+      const uso = M.usatoIn('r:' + r.id).tutte;
+      return `<div class="riga-ric chiede"><div class="rap-testo"><b>Elimino «${esc(r.nome)}»?</b>${uso.length ? `<small class="rosso-t">È usata in ${uso.slice(0, 3).map(x => esc(x.nome)).join(', ')}${uso.length > 3 ? ` e altre ${uso.length - 3}` : ''}: lì resterà senza costo.</small>` : ''}</div>
+        <div class="rap-si-no"><button class="btn piccolo" data-az="rap-no">No</button><button class="btn piccolo rap-si" data-az="rap-si" data-id="${r.id}">Sì, elimina</button></div></div>`;
+    }
+    return `<div class="riga-ric"><a class="riga" href="#/ricetta/${r.id}">${dentro}</a><span class="rapidi">
+      <a href="#/modifica-ricetta/${r.id}" data-az="rap-mod" data-id="${r.id}" aria-label="Modifica ${esc(r.nome)}" title="Modifica"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4M13.5 6.5l4 4"/></svg></a>
+      <button data-az="rap-canc" data-id="${r.id}" aria-label="Elimina ${esc(r.nome)}" title="Elimina"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></span></div>`;
+  }
   function listaRicette() {
     const f = ui.filtroRicette.toLowerCase();
     const scelti = tipiScelti(ui.tipoRicette), conGruppo = scelti.length > 1;
@@ -1792,13 +1803,13 @@
     return l.map(r => {
       if (r.tipo === 'semilavorato') {
         const c = M.costo(r);
-        return `<a class="riga" href="#/ricetta/${r.id}"><span>${esc(r.nome)}<small>resa ${qta(r.resa)} ${esc(r.unita)}</small></span><span class="destra">${euro(c)}<small>${c != null && r.resa ? costoPerUnitaResa(c, r) : ''}</small></span></a>`;
+        return rigaRapida(r, `<span>${esc(r.nome)}<small>resa ${qta(r.resa)} ${esc(r.unita)}</small></span><span class="destra">${euro(c)}<small>${c != null && r.resa ? costoPerUnitaResa(c, r) : ''}</small></span>`);
       }
       const i = M.indicatori(r);
       // ricette con solo una parte degli ingredienti: i numeri sono troppo belli, lo dico chiaro
       const parziale = /^Ricetta da completare/.test(r.note || '');
       const vv = conVend ? vendutiRic(r) : 0;
-      return `<a class="riga" href="#/ricetta/${r.id}"><span>${esc(r.nome)}${conGruppo ? `<small>${esc(M.TIPI[r.tipo] || '')}</small>` : ''}${etichetteCP(i)}${conVend ? `<small class="forn-riga">${vv ? qta(vv) + ' venduti' + (i.margine != null && ord === 'guadtot' ? ' · ' + euro(vv * i.margine, 0) + ' guadagnati' : '') : 'mai venduta'}</small>` : ''}</span><span class="destra">${parziale ? '<span class="badge giallo">ingredienti incompleti</span>' : badgeMolt(i)}<small>${i.margine != null && i.molt != null ? 'guadagni ' + euro(i.margine) : ''}</small></span></a>`;
+      return rigaRapida(r, `<span>${esc(r.nome)}${conGruppo ? `<small>${esc(M.TIPI[r.tipo] || '')}</small>` : ''}${etichetteCP(i)}${conVend ? `<small class="forn-riga">${vv ? qta(vv) + ' venduti' + (i.margine != null && ord === 'guadtot' ? ' · ' + euro(vv * i.margine, 0) + ' guadagnati' : '') : 'mai venduta'}</small>` : ''}</span><span class="destra">${parziale ? '<span class="badge giallo">ingredienti incompleti</span>' : badgeMolt(i)}<small>${i.margine != null && i.molt != null ? 'guadagni ' + euro(i.margine) : ''}</small></span>`);
     }).join('');
   }
   PAGINE.ricette = function () {
@@ -3031,6 +3042,7 @@
   }
   window.addEventListener('hashchange', () => {
     const t = tornando;
+    ui.rapCanc = null; if (!/^#\/modifica-ricetta\//.test(location.hash)) ui.rapMod = null;
     if (!t) segnaStoria();
     disegna();
     if (t) { tornando = null; requestAnimationFrame(() => {
@@ -3554,7 +3566,12 @@
   };
   AZ['aggiungi-asporto'] = () => { (ui.bozza.asporto = ui.bozza.asporto || []).push({ rif: '', quantita: 1 }); ridisegnaMantenendo(); };
   AZ['togli-asporto'] = (el) => { ui.bozza.asporto.splice(+el.dataset.k, 1); ridisegnaMantenendo(); };
-  AZ['salva-ricetta'] = () => { const b = salvaBozzaRicetta(); if (b) vai('#/ricetta/' + b.id); };
+  AZ['salva-ricetta'] = () => {
+    const b = salvaBozzaRicetta(); if (!b) return;
+    // aperta con la matita dall'elenco: torno all'elenco, allo stesso punto
+    if (ui.rapMod === b.id) { ui.rapMod = null; ui.scorriArrivo = { t: 'R', id: b.id }; tornaAllaPrecedente('#/ricette'); avviso('Salvata: ' + b.nome); return; }
+    vai('#/ricetta/' + b.id);
+  };
   // unità di una riga di ricetta: per i liquidi si può scegliere ml, dash o drop
   function unitaRiga(rg, k) {
     const u = M.unitaRif(rg.rif), p = rg.rif && rg.rif.startsWith('p:') ? M.prodotto(rg.rif.slice(2)) : null;
@@ -4412,6 +4429,22 @@
     M.aggiornaTipi(); if (ui.tipoRicette === id) ui.tipoRicette = dove; salva(); ridisegnaMantenendo();
   };
   AZ['sposta-inizia'] = () => { ui.elim = null; ui.spostaModo = true; ui.spostaSel = []; ridisegnaMantenendo(); };
+  AZ['rap-mod'] = (el) => { ui.rapCanc = null; ui.rapMod = el.dataset.id; vai('#/modifica-ricetta/' + el.dataset.id); };
+  AZ['rap-canc'] = (el) => { ui.rapCanc = el.dataset.id; $('#lista').innerHTML = listaRicette(); };
+  AZ['rap-no'] = () => { ui.rapCanc = null; $('#lista').innerHTML = listaRicette(); };
+  AZ['rap-si'] = (el) => {
+    const r = M.ricetta(el.dataset.id); ui.rapCanc = null; if (!r) { ridisegnaMantenendo(); return; }
+    const g = M.uid('g'); togliRicetta(r.id, g); M.svuota(); salva(); ridisegnaMantenendo();
+    // avviso in basso con «Rimetti», senza spostare l'elenco
+    document.querySelectorAll('.toast-rimetti').forEach(x => x.remove());
+    const t = document.createElement('div'); t.className = 'toast toast-rimetti';
+    t.innerHTML = `<span>«${esc(r.nome)}» è nel Cestino</span><button data-az="rap-rimetti" data-g="${g}">Rimetti</button>`;
+    document.body.appendChild(t); setTimeout(() => t.remove(), 8000);
+  };
+  AZ['rap-rimetti'] = (el) => {
+    (S.cestino || []).filter(x => x.gruppo === el.dataset.g).forEach(rimettiDalCestino);
+    el.closest('.toast').remove(); M.svuota(); salva(); ridisegnaMantenendo(); avviso('Rimessa nell\'elenco.');
+  };
   AZ['elim-inizia'] = (el) => { ui.spostaModo = false; ui.elim = { tipo: el.dataset.v, sel: [] }; ridisegnaMantenendo(); };
   AZ['elim-fine'] = () => { ui.elim = null; ridisegnaMantenendo(); };
   AZ['elim-nessuno'] = () => { ui.elim.sel = []; ridisegnaMantenendo(); };
@@ -5345,7 +5378,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v166';
+  const VERSIONE_APP = 'repub-v167';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;

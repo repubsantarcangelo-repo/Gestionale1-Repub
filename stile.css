@@ -628,3 +628,21 @@ input.cerca { padding-left: 42px; background-image: url("data:image/svg+xml,%3Cs
 .sf-barra i { display: block; height: 100%; background: var(--accento); border-radius: 3px; }
 .sf-filtri { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .sf-filtri > label { flex: 1 1 180px; }
+
+/* elenco ricette: matita e cestino in ogni riga */
+.riga-ric { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--linea); min-width: 0; }
+.riga-ric:last-child { border-bottom: 0; }
+.riga-ric > .riga { flex: 1; min-width: 0; border-bottom: 0; }
+.rapidi { display: flex; flex: none; margin-right: -8px; }
+.rapidi > * { all: unset; box-sizing: border-box; cursor: pointer; width: 38px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--grigio); }
+.rapidi svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rapidi > :focus-visible { outline: 2px solid var(--accento); }
+@media (hover: hover) { .rapidi > a:hover { color: var(--accento); background: var(--accento-chiaro); } .rapidi > button:hover { color: var(--rosso); background: #fbe4e1; } }
+.riga-ric.chiede { background: #fdf1ef; border-radius: 10px; padding: 10px; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+.rap-testo { flex: 1 1 160px; min-width: 0; }
+.rap-testo small { display: block; font-size: 13px; margin-top: 2px; }
+.rap-si-no { display: flex; gap: 8px; flex: none; }
+.rap-si-no .btn { margin: 0; min-height: 40px; }
+.btn.rap-si { background: var(--rosso); border-color: var(--rosso); color: #fff; }
+.toast-rimetti { display: flex; align-items: center; gap: 14px; pointer-events: auto; }
+.toast-rimetti button { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; padding: 6px 2px; }
