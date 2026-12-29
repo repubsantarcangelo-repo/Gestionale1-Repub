@@ -1760,7 +1760,7 @@
     </div>
     ${t !== 'semilavorato' ? `<div class="striscia-gruppi">${conDaCompletare ? `<button class="chip piccola giallo ${ui.ricDaComp ? 'on' : ''}" data-az="ric-dacomp">${ui.ricDaComp ? '✓ ' : ''}Da completare ${nDc}</button><span class="separa"></span>` : ''}${SCELTE_REP[t] ? `<button class="chip piccola on" data-az="${az}" data-v="${rep}">Tutti</button>` : `<button class="chip piccola" data-az="${az}" data-v="${rep}">Tutti</button>`}${gruppi.map(k => { const n = S.ricette.filter(r => r.tipo === k).length; return `<button class="chip piccola ${t === k ? 'on' : ''} ${n ? '' : 'vuoto'}" data-az="${az}" data-v="${k}">${esc(M.TIPI[k])} <span class="${t === k ? '' : 'tenue'}">${n}</span></button>`; }).join('')}</div>` : ''}`;
   }
-  const ORDINI_RIC = [['vendute', 'Più vendute'], ['menovendute', 'Meno vendute'], ['guadtot', 'Guadagno totale'], ['guadpiu', 'Guadagno più alto'], ['guadagno', 'Guadagno più basso'], ['molt', 'Costo % più alto'], ['nome', 'Per nome']];
+  const ORDINI_RIC = [['vendute', 'Più vendute'], ['menovendute', 'Meno vendute'], ['guadtot', 'Guadagno totale più alto'], ['guadtotmeno', 'Guadagno totale più basso'], ['guadpiu', 'Guadagno a pezzo più alto'], ['guadagno', 'Guadagno a pezzo più basso'], ['percpiu', 'Guadagno in % più alto'], ['molt', 'Guadagno in % più basso'], ['nome', 'Per nome']];
   const haVendite = () => S.periodiVendita.some(pp => S.ricette.some(r => (r.vendite || {})[pp]));
   const ordineRic = () => ui.ordineRicette || (haVendite() ? 'vendute' : 'nome');
   function vendutiRic(r) {
@@ -1779,6 +1779,9 @@
       <a href="#/modifica-ricetta/${r.id}" data-az="rap-mod" data-id="${r.id}" aria-label="Modifica ${esc(r.nome)}" title="Modifica"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4M13.5 6.5l4 4"/></svg></a>
       <button data-az="rap-canc" data-id="${r.id}" aria-label="Elimina ${esc(r.nome)}" title="Elimina"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></span></div>`;
   }
+  const ricParziale = (r) => /^Ricetta da completare/.test(r.note || '');
+  // guadagno in percentuale sul prezzo senza IVA; senza costo o senza prezzo non si può dire
+  const guadPerc = (r) => { const i = M.indicatori(r); return i.margine != null && i.netto && i.costo ? i.margine / i.netto : null; };
   function listaRicette() {
     const f = ui.filtroRicette.toLowerCase();
     const scelti = tipiScelti(ui.tipoRicette), conGruppo = scelti.length > 1;
@@ -1786,17 +1789,19 @@
     if (!l.length) { ui.scorriR = []; return `<p class="tenue centro">${ui.ricDaComp ? 'Nessuna ricetta da completare qui. Ottimo!' : 'Nessuna ricetta.'}</p>`; }
     // ordinamento come nei programmi per la ristorazione: popolarità (pezzi venduti), guadagno a pezzo, guadagno totale, costo in percentuale
     const ord = ordineRic();
-    const vend = (r) => vendutiRic(r), mar = (r) => { const x = M.indicatori(r).margine; return x == null ? null : x; };
+    const vend = (r) => vendutiRic(r), mar = (r) => { const x = M.indicatori(r); return x.margine == null || !x.costo ? null : x.margine; };
     const perNum = (f, verso) => (a, b) => { const x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return verso * (y - x); };
     if (ord !== 'nome' && l[0].tipo !== 'semilavorato') {
       if (ord === 'vendute') l.sort(perNum(vend, 1));
       else if (ord === 'menovendute') l.sort(perNum(vend, -1));
-      else if (ord === 'guadtot') l.sort(perNum(r => mar(r) == null ? null : mar(r) * vend(r), 1));
+      else if (ord === 'guadtot' || ord === 'guadtotmeno') l.sort(perNum(r => mar(r) == null ? null : mar(r) * vend(r), ord === 'guadtot' ? 1 : -1));
       else if (ord === 'guadpiu') l.sort(perNum(mar, 1));
       else if (ord === 'guadagno') l.sort(perNum(mar, -1));
-      else if (ord === 'molt') l.sort(perNum(r => M.indicatori(r).molt, -1));
+      else if (ord === 'percpiu' || ord === 'molt') l.sort(perNum(guadPerc, ord === 'percpiu' ? 1 : -1));
+      // con mezzi ingredienti il guadagno sembra altissimo: nelle classifiche del guadagno vanno in fondo
+      if (/^guad|^perc|^molt/.test(ord)) l.sort((a, b) => daCompletareR(a) - daCompletareR(b));
     }
-    const conVend = ['vendute', 'menovendute', 'guadtot'].includes(ord);
+    const conVend = ['vendute', 'menovendute', 'guadtot', 'guadtotmeno'].includes(ord);
     ui.scorriR = l.map(r => r.id);
     if (inElimina('r')) { const pp = periodoVendite(); return l.map(r => { const v = (S.periodiVendita || []).reduce((t, x) => t + (Number((r.vendite || {})[x]) || 0), 0), u = M.usatoIn('r:' + r.id).tutte.length; return rigaElimina(r.id, r.nome, `${esc(M.TIPI[r.tipo] || '')} · ${v ? qta(v) + ' venduti in tutto' : 'mai venduta'}${u ? ` · <b>usata in ${u} ${u === 1 ? 'ricetta' : 'ricette'}</b>` : ''}`); }).join(''); }
     if (ui.spostaModo) { const sel = new Set(ui.spostaSel || []); return l.map(r => `<label class="riga spunta-riga"><input type="checkbox" data-sposta="${r.id}" ${sel.has(r.id) ? 'checked' : ''}><span>${esc(r.nome)}</span></label>`).join(''); }
@@ -1807,9 +1812,9 @@
       }
       const i = M.indicatori(r);
       // ricette con solo una parte degli ingredienti: i numeri sono troppo belli, lo dico chiaro
-      const parziale = /^Ricetta da completare/.test(r.note || '');
+      const parziale = ricParziale(r), gp = guadPerc(r);
       const vv = conVend ? vendutiRic(r) : 0;
-      return rigaRapida(r, `<span>${esc(r.nome)}${conGruppo ? `<small>${esc(M.TIPI[r.tipo] || '')}</small>` : ''}${etichetteCP(i)}${conVend ? `<small class="forn-riga">${vv ? qta(vv) + ' venduti' + (i.margine != null && ord === 'guadtot' ? ' · ' + euro(vv * i.margine, 0) + ' guadagnati' : '') : 'mai venduta'}</small>` : ''}</span><span class="destra">${parziale ? '<span class="badge giallo">ingredienti incompleti</span>' : badgeMolt(i)}<small>${i.margine != null && i.molt != null ? 'guadagni ' + euro(i.margine) : ''}</small></span>`);
+      return rigaRapida(r, `<span>${esc(r.nome)}${conGruppo ? `<small>${esc(M.TIPI[r.tipo] || '')}</small>` : ''}${etichetteCP(i)}${conVend ? `<small class="forn-riga">${vv ? qta(vv) + ' venduti' + (i.margine != null && /^guadtot/.test(ord) ? ' · ' + euro(vv * i.margine, 0) + ' guadagnati' : '') : 'mai venduta'}</small>` : ''}</span><span class="destra">${parziale ? '<span class="badge giallo">ingredienti incompleti</span>' : badgeMolt(i)}<small>${i.margine != null && i.molt != null ? 'guadagni ' + euro(i.margine) + (gp != null && !daCompletareR(r) ? ' · ' + perc(gp, 0) : '') : ''}</small></span>`);
     }).join('');
   }
   PAGINE.ricette = function () {
@@ -1828,6 +1833,7 @@
       ${inElimina('r') ? barraElimina('r') : `<div class="azioni-riga"><button class="btn primario piccolo" data-az="riv-inizia" title="Rivedi ${ui.ricDaComp ? 'quelle da completare' : ui.filtroRicette ? 'quelle con «' + esc(ui.filtroRicette) + '»' : 'le ' + esc(nomeScelta(ui.tipoRicette))} una per una">Rivedi una per una</button>
         <details class="menu-azioni"><summary class="btn piccolo">Altro ▾</summary><div class="menu-azioni-voci"><button class="btn piccolo" data-az="sposta-inizia">Sposta ricette in un altro gruppo</button><button class="btn piccolo" data-az="elim-inizia" data-v="r">Elimina più ricette</button>${tipiScelti(ui.tipoRicette).length === 1 && ui.tipoRicette !== 'semilavorato' ? `<a class="btn piccolo" href="#/costi-gruppo/${tipiScelti(ui.tipoRicette)[0]}">Costi su tutto il gruppo «${esc(M.TIPI[tipiScelti(ui.tipoRicette)[0]] || '')}»</a>` : ''}<a class="btn piccolo" href="#/gruppi-ricette">＋ Nuovo gruppo / gestisci i gruppi (e i loro costi)</a></div></details></div>`}
       ${avvisoCestino('r')}
+      ${!haVendite() && ui.tipoRicette !== 'semilavorato' && /^(vendute|menovendute|guadtot)/.test(ordineRic()) ? '<p class="msg giallo">Per questa classifica servono le vendite della cassa, e adesso non ce ne sono. Caricale in <a href="#/vendite">Vendite</a>.</p>' : ''}
       <div class="card lista" id="lista">${listaRicette()}</div>`
     };
   };
@@ -5378,7 +5384,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v167';
+  const VERSIONE_APP = 'repub-v168';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
