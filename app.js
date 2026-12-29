@@ -1760,7 +1760,7 @@
     </div>
     ${t !== 'semilavorato' ? `<div class="striscia-gruppi">${conDaCompletare ? `<button class="chip piccola giallo ${ui.ricDaComp ? 'on' : ''}" data-az="ric-dacomp">${ui.ricDaComp ? '✓ ' : ''}Da completare ${nDc}</button><span class="separa"></span>` : ''}${SCELTE_REP[t] ? `<button class="chip piccola on" data-az="${az}" data-v="${rep}">Tutti</button>` : `<button class="chip piccola" data-az="${az}" data-v="${rep}">Tutti</button>`}${gruppi.map(k => { const n = S.ricette.filter(r => r.tipo === k).length; return `<button class="chip piccola ${t === k ? 'on' : ''} ${n ? '' : 'vuoto'}" data-az="${az}" data-v="${k}">${esc(M.TIPI[k])} <span class="${t === k ? '' : 'tenue'}">${n}</span></button>`; }).join('')}</div>` : ''}`;
   }
-  const ORDINI_RIC = [['vendute', 'Più vendute'], ['menovendute', 'Meno vendute'], ['guadtot', 'Guadagno totale più alto'], ['guadtotmeno', 'Guadagno totale più basso'], ['guadpiu', 'Guadagno a pezzo più alto'], ['guadagno', 'Guadagno a pezzo più basso'], ['percpiu', 'Guadagno in % più alto'], ['molt', 'Guadagno in % più basso'], ['nome', 'Per nome']];
+  const ORDINI_RIC = [['vendute', 'Più vendute'], ['menovendute', 'Meno vendute'], ['guadtot', 'Guadagno totale più alto'], ['guadtotmeno', 'Guadagno totale più basso'], ['guadpiu', 'Guadagno in € più alto'], ['guadagno', 'Guadagno in € più basso'], ['percpiu', 'Guadagno in % più alto'], ['molt', 'Guadagno in % più basso'], ['costopiu', 'Costo in € più alto'], ['costomeno', 'Costo in € più basso'], ['nome', 'Per nome']];
   const haVendite = () => S.periodiVendita.some(pp => S.ricette.some(r => (r.vendite || {})[pp]));
   const ordineRic = () => ui.ordineRicette || (haVendite() ? 'vendute' : 'nome');
   function vendutiRic(r) {
@@ -1797,9 +1797,10 @@
       else if (ord === 'guadtot' || ord === 'guadtotmeno') l.sort(perNum(r => mar(r) == null ? null : mar(r) * vend(r), ord === 'guadtot' ? 1 : -1));
       else if (ord === 'guadpiu') l.sort(perNum(mar, 1));
       else if (ord === 'guadagno') l.sort(perNum(mar, -1));
+      else if (ord === 'costopiu' || ord === 'costomeno') l.sort(perNum(r => M.costo(r) || null, ord === 'costopiu' ? 1 : -1));
       else if (ord === 'percpiu' || ord === 'molt') l.sort(perNum(guadPerc, ord === 'percpiu' ? 1 : -1));
       // con mezzi ingredienti il guadagno sembra altissimo: nelle classifiche del guadagno vanno in fondo
-      if (/^guad|^perc|^molt/.test(ord)) l.sort((a, b) => daCompletareR(a) - daCompletareR(b));
+      if (/^guad|^perc|^molt|^costo/.test(ord)) l.sort((a, b) => daCompletareR(a) - daCompletareR(b));
     }
     const conVend = ['vendute', 'menovendute', 'guadtot', 'guadtotmeno'].includes(ord);
     ui.scorriR = l.map(r => r.id);
@@ -5384,7 +5385,7 @@
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // l'app aperta sul telefono resta in memoria per giorni: quando torni a usarla controllo se c'è una versione nuova e la carico
-  const VERSIONE_APP = 'repub-v168';
+  const VERSIONE_APP = 'repub-v169';
   let avvisoAggiornamento = false;
   async function controllaVersione() {
     if (location.protocol !== 'https:') return;
